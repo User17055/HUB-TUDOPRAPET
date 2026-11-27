@@ -1,0 +1,1 @@
+*/10 * * * * www-data /usr/bin/php /var/www/tudoprapet/current/backend/bin/sync.php all >> /var/log/tudoprapet-sync.log 2>&1

@@ -1,0 +1,399 @@
+<?php
+declare(strict_types=1);
+
+final class TokenStore
+{
+    public static function save(string $provider, string $access, ?string $refresh, ?int $expiresIn, ?string $userId = null): void
+    {
+        $expires = $expiresIn ? date('Y-m-d H:i:s', time() + $expiresIn - 120) : null;
+        $sql = 'INSERT INTO oauth_tokens(provider,access_token,refresh_token,expires_at,external_user_id) VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE access_token=VALUES(access_token),refresh_token=COALESCE(VALUES(refresh_token),refresh_token),expires_at=VALUES(expires_at),external_user_id=COALESCE(VALUES(external_user_id),external_user_id)';
+        Database::connection()->prepare($sql)->execute([$provider, Crypto::encrypt($access), $refresh ? Crypto::encrypt($refresh) : null, $expires, $userId]);
+    }
+
+    public static function get(string $provider): ?array
+    {
+        $stmt = Database::connection()->prepare('SELECT * FROM oauth_tokens WHERE provider=?');
+        $stmt->execute([$provider]);
+        $row = $stmt->fetch();
+        if (!$row) return null;
+        $row['access_token'] = Crypto::decrypt($row['access_token']);
+        $row['refresh_token'] = $row['refresh_token'] ? Crypto::decrypt($row['refresh_token']) : null;
+        return $row;
+    }
+}
+
+final class HubRepository
+{
+    private const FORECAST_ORIGINS = ['Conta a Pagar','Conta a Receber'];
+
+    /** Contraparte fora do painel: EBAZAR (Mercado Livre), pelo nome ou pela raiz do CNPJ. Os dados seguem gravados, só saem de totais e listas. */
+    private const IGNORED_NAME='EBAZAR';
+    private const IGNORED_CNPJ_ROOT='03007331';
+
+    public static function upsertMarketplaceReceivable(array $x): void
+    {
+        $release=strtolower((string)($x['release_status']??''));
+        $status=in_array(strtolower((string)($x['status']??'')),['cancelled','refunded','rejected'],true)?'cancelled':(in_array($release,['released','accredited'],true)?'available':'expected');
+        $sql='INSERT INTO marketplace_receivables(company_id,provider,payment_id,order_id,approved_at,expected_release_at,released_at,release_status,gross_amount,fees_amount,net_amount,reconciliation_status,raw_json)
+          VALUES(:company_id,:provider,:payment_id,:order_id,:approved_at,:expected_release_at,:released_at,:release_status,:gross_amount,:fees_amount,:net_amount,:reconciliation_status,:raw_json)
+          ON DUPLICATE KEY UPDATE order_id=VALUES(order_id),approved_at=VALUES(approved_at),expected_release_at=VALUES(expected_release_at),released_at=VALUES(released_at),release_status=VALUES(release_status),gross_amount=VALUES(gross_amount),fees_amount=VALUES(fees_amount),net_amount=VALUES(net_amount),reconciliation_status=IF(reconciliation_status="reconciled",reconciliation_status,VALUES(reconciliation_status)),raw_json=VALUES(raw_json)';
+        Database::connection()->prepare($sql)->execute(['company_id'=>(int)$x['company_id'],'provider'=>$x['provider']??'mercadolivre','payment_id'=>(string)$x['payment_id'],'order_id'=>(string)($x['order_id']??''),'approved_at'=>$x['approved_at']??null,'expected_release_at'=>$x['expected_release_at']??null,'released_at'=>$x['released_at']??null,'release_status'=>$x['release_status']??null,'gross_amount'=>(float)($x['gross_amount']??0),'fees_amount'=>(float)($x['fees_amount']??0),'net_amount'=>(float)($x['net_amount']??0),'reconciliation_status'=>$status,'raw_json'=>json_encode($x['raw']??$x,JSON_UNESCAPED_UNICODE)]);
+    }
+
+    public static function upsertMlOrder(array $x): void
+    {
+        $sql='INSERT INTO ml_orders(company_id,order_id,pack_id,shipment_id,status,sold_at,buyer,total_amount,items_json,tags_json) VALUES(?,?,?,?,?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE pack_id=VALUES(pack_id),shipment_id=VALUES(shipment_id),status=VALUES(status),sold_at=VALUES(sold_at),buyer=VALUES(buyer),total_amount=VALUES(total_amount),items_json=VALUES(items_json),tags_json=VALUES(tags_json)';
+        Database::connection()->prepare($sql)->execute([(int)$x['company_id'],(string)$x['order_id'],$x['pack_id']?:null,$x['shipment_id']?:null,$x['status']??null,$x['sold_at']??null,$x['buyer']??null,(float)($x['total_amount']??0),json_encode($x['items'],JSON_UNESCAPED_UNICODE),json_encode(array_values($x['tags']??[]))]);
+    }
+
+    /** Valor ausente (null) não apaga o que já foi consultado. */
+    public static function upsertMlShipment(string $id, ?string $logisticType, ?float $sellerCost, ?float $buyerCost): void
+    {
+        Database::connection()->prepare('INSERT INTO ml_shipments(shipment_id,logistic_type,seller_cost,buyer_cost) VALUES(?,?,?,?)
+          ON DUPLICATE KEY UPDATE logistic_type=COALESCE(VALUES(logistic_type),logistic_type),seller_cost=COALESCE(VALUES(seller_cost),seller_cost),buyer_cost=COALESCE(VALUES(buyer_cost),buyer_cost)')->execute([$id,$logisticType,$sellerCost,$buyerCost]);
+    }
+
+    /** Anúncio visto num pedido ou na lista de anúncios do ML. Nunca mexe na associação com o produto; campo ausente fica como está. */
+    public static function upsertMlListing(array $x): void
+    {
+        $sql='INSERT INTO ml_listings(company_id,item_id,variation_id,title,sku,price,available_quantity,status,listing_type,logistic_type,catalog_listing,permalink,thumbnail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE title=VALUES(title),sku=COALESCE(VALUES(sku),sku),price=COALESCE(VALUES(price),price),available_quantity=COALESCE(VALUES(available_quantity),available_quantity),status=COALESCE(VALUES(status),status),
+          listing_type=COALESCE(VALUES(listing_type),listing_type),logistic_type=COALESCE(VALUES(logistic_type),logistic_type),catalog_listing=COALESCE(VALUES(catalog_listing),catalog_listing),permalink=COALESCE(VALUES(permalink),permalink),thumbnail=COALESCE(VALUES(thumbnail),thumbnail)';
+        $sku=trim((string)($x['sku']??''));
+        Database::connection()->prepare($sql)->execute([(int)$x['company_id'],(string)$x['item_id'],(string)($x['variation_id']??''),mb_substr((string)($x['title']??'Anúncio sem título'),0,255),$sku!==''?$sku:null,
+            $x['price']??null,$x['available_quantity']??null,$x['status']??null,$x['listing_type']??null,$x['logistic_type']??null,isset($x['catalog_listing'])?(int)(bool)$x['catalog_listing']:null,$x['permalink']??null,$x['thumbnail']??null]);
+    }
+
+    /** Empresas do Hub com a conta do ML conectada a cada uma. */
+    public static function companies(): array
+    {
+        $rows=Database::connection()->query('SELECT id,name,short,color,logo_url FROM companies ORDER BY id')->fetchAll();
+        $robot=(string)Env::get('MELI_RESERVED_COMPANY_ID','');
+        return array_map(static function(array $c)use($robot){$t=TokenStore::get('mercadolivre:'.$c['id']);
+            return ['id'=>(int)$c['id'],'name'=>$c['name'],'short'=>$c['short'],'color'=>$c['color'],'logo_url'=>$c['logo_url'],'via_concilia'=>(string)$c['id']===$robot,
+                'connected'=>(bool)$t,'ml_user_id'=>$t['external_user_id']??null,'expires_at'=>$t['expires_at']??null];},$rows);
+    }
+
+    /** Foto do perfil do ML da empresa (aparece no lugar das iniciais). */
+    public static function setCompanyLogo(int $company, string $url): void
+    {
+        if(!preg_match('#^https://[^\s"\']{8,480}$#',$url)) return;
+        Database::connection()->prepare('UPDATE companies SET logo_url=? WHERE id=?')->execute([$url,$company]);
+    }
+
+    /** Foto de cada anúncio (item do ML) das empresas escolhidas. */
+    private static function thumbnails(array $companies): array
+    {
+        $map=[];
+        foreach(Database::connection()->query('SELECT item_id,MAX(thumbnail) t FROM ml_listings WHERE thumbnail IS NOT NULL AND '.self::inCompanies($companies,'company_id').' GROUP BY item_id')->fetchAll() as $r)$map[(string)$r['item_id']]=$r['t'];
+        return $map;
+    }
+
+    /** "all" (ou vazio) = todas as empresas juntas; senão o id de uma empresa. */
+    public static function companyIds(string $param): array
+    {
+        $all=array_map('intval',Database::connection()->query('SELECT id FROM companies ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+        if($param===''||$param==='all')return $all;
+        if(!ctype_digit($param)||!in_array((int)$param,$all,true)) throw new InvalidArgumentException('Empresa inválida.');
+        return [(int)$param];
+    }
+
+    /** Empresas com o ML conectado (as que a sincronização percorre). */
+    public static function connectedCompanies(): array
+    {
+        return array_values(array_map(static fn($c)=>$c['id'],array_filter(self::companies(),static fn($c)=>$c['connected'])));
+    }
+
+    /** Filtro SQL por empresa; os ids já vêm validados por companyIds() (inteiros). */
+    private static function inCompanies(array $ids, string $column): string
+    {
+        return $column.' IN ('.implode(',',array_map('intval',$ids?:[0])).')';
+    }
+
+    private static function anyConnected(array $companies): bool
+    {
+        foreach($companies as $c) if(TokenStore::get('mercadolivre:'.$c)) return true;
+        return false;
+    }
+
+    /** Data da última sincronização das empresas escolhidas (a mais antiga, para não dar falsa impressão de atualizado). */
+    private static function syncedAt(string $key, array $companies): ?string
+    {
+        $values=array_filter(array_map(static fn($c)=>self::setting($key.':'.$c),$companies));
+        return $values?min($values):null;
+    }
+
+    /** Associação automática anúncio → produto pelo SKU (produto da mesma empresa ou das duas), só em anúncio que ninguém associou na tela. */
+    public static function autoAssociateListings(): int
+    {
+        return (int)Database::connection()->exec("UPDATE ml_listings l JOIN hub_products p ON LOWER(TRIM(p.sku))=LOWER(TRIM(l.sku)) AND (p.company_id IS NULL OR p.company_id=l.company_id)
+            SET l.product_id=p.id,l.link_source='auto' WHERE l.link_source IS NULL AND l.product_id IS NULL AND l.sku IS NOT NULL AND TRIM(l.sku)<>''");
+    }
+
+    /** Anúncio associado na tela a um produto (null desassocia), com as unidades que saem em cada venda (kit). */
+    public static function associateListing(string $itemId, string $variationId, ?int $productId, float $units): void
+    {
+        if(!is_finite($units)||$units<=0||$units>1000) throw new InvalidArgumentException('Informe de 1 a 1000 unidades por venda.');
+        $db=Database::connection();
+        $s=$db->prepare('SELECT company_id FROM ml_listings WHERE item_id=? AND variation_id=?');$s->execute([$itemId,$variationId]);
+        $listingCompany=$s->fetchColumn();
+        if($listingCompany===false) throw new InvalidArgumentException('Anúncio não encontrado.');
+        if($productId!==null){
+            $s=$db->prepare('SELECT company_id FROM hub_products WHERE id=?');$s->execute([$productId]);$productCompany=$s->fetchColumn();
+            if($productCompany===false) throw new InvalidArgumentException('Produto não encontrado.');
+            if($productCompany!==null&&(int)$productCompany!==(int)$listingCompany) throw new InvalidArgumentException('Esse produto é de outra empresa.');
+        }
+        $db->prepare("UPDATE ml_listings SET product_id=?,units_per_sale=?,link_source='manual' WHERE item_id=? AND variation_id=?")->execute([$productId,$units,$itemId,$variationId]);
+    }
+
+    /** Produtos das empresas escolhidas (os "das duas" sempre aparecem), com quantos anúncios estão associados. */
+    public static function hubProducts(array $companies): array
+    {
+        $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,COUNT(l.item_id) listings FROM hub_products p LEFT JOIN ml_listings l ON l.product_id=p.id
+            WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' GROUP BY p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost ORDER BY p.title')->fetchAll();
+        return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost'],'listings'=>(int)$r['listings']],$rows);
+    }
+
+    public static function searchHubProducts(string $query, array $companies): array
+    {
+        $like='%'.addcslashes(trim($query),'%_\\').'%';
+        $s=Database::connection()->prepare('SELECT id,company_id,sku,title,cost,extra_cost FROM hub_products WHERE (company_id IS NULL OR '.self::inCompanies($companies,'company_id').') AND (title LIKE ? OR sku LIKE ?) ORDER BY title LIMIT 20');$s->execute([$like,$like]);
+        return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost']],$s->fetchAll());
+    }
+
+    /** Cria (id null) ou altera um produto. Empresa null = das duas. Custo e custo extra são por unidade. */
+    public static function saveHubProduct(?int $id, ?int $company, string $sku, string $title, float $cost, float $extra): int
+    {
+        $sku=trim($sku);$title=trim($title);
+        if($company!==null) self::companyIds((string)$company);
+        if($title===''||mb_strlen($title)>255) throw new InvalidArgumentException('Informe o nome do produto.');
+        if(mb_strlen($sku)>150) throw new InvalidArgumentException('SKU muito longo.');
+        foreach([$cost,$extra] as $v) if(!is_finite($v)||$v<0||$v>1000000) throw new InvalidArgumentException('Custo inválido.');
+        $db=Database::connection();$values=[$company,$sku!==''?$sku:null,$title,round($cost,2),round($extra,2)];
+        try{
+            if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost) VALUES(?,?,?,?,?)')->execute($values);return (int)$db->lastInsertId();}
+            $s=$db->prepare('SELECT 1 FROM hub_products WHERE id=?');$s->execute([$id]);if(!$s->fetchColumn()) throw new InvalidArgumentException('Produto não encontrado.');
+            if($company!==null){$s=$db->prepare('SELECT COUNT(*) FROM ml_listings WHERE product_id=? AND company_id<>?');$s->execute([$id,$company]);
+                if((int)$s->fetchColumn()>0) throw new InvalidArgumentException('Há anúncios da outra empresa associados a este produto: desassocie antes ou deixe o produto para as duas empresas.');}
+            $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,cost=?,extra_cost=? WHERE id=?')->execute([...$values,$id]);
+            return $id;
+        }catch(PDOException $e){if($e->getCode()==='23000') throw new InvalidArgumentException('Já existe um produto com esse SKU.');throw $e;}
+    }
+
+    /** Anúncios do ML das empresas escolhidas, com o produto associado, o custo de cada venda e o que vendeu nos últimos 30 dias. */
+    public static function mlListings(array $companies): array
+    {
+        $db=Database::connection();
+        $rows=$db->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.status,l.listing_type,l.logistic_type,l.catalog_listing,l.permalink,l.thumbnail,l.product_id,l.units_per_sale,l.link_source,
+            p.title product_name,p.sku product_sku,p.cost product_cost,p.extra_cost product_extra
+            FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE ".self::inCompanies($companies,'l.company_id'))->fetchAll();
+        $sold=[];
+        foreach($db->query("SELECT items_json FROM ml_orders WHERE COALESCE(status,'')<>'cancelled' AND sold_at>=DATE_SUB(NOW(),INTERVAL 30 DAY) AND ".self::inCompanies($companies,'company_id'))->fetchAll(PDO::FETCH_COLUMN) as $json){
+            foreach(json_decode((string)$json,true)?:[] as $i){
+                $k=$i['item_id'].'|'.($i['variation_id']??'');
+                $sold[$k]['units']=($sold[$k]['units']??0)+(float)$i['qty'];$sold[$k]['revenue']=($sold[$k]['revenue']??0)+(float)$i['qty']*(float)$i['unit_price'];
+            }
+        }
+        foreach($rows as &$r){
+            $k=$r['item_id'].'|'.$r['variation_id'];$units=(float)$r['units_per_sale'];
+            $unit=$r['product_id']===null?null:(float)$r['product_cost']+(float)$r['product_extra'];
+            $r['company_id']=(int)$r['company_id'];$r['product_id']=$r['product_id']===null?null:(int)$r['product_id'];$r['units_per_sale']=$units;
+            $r['price']=$r['price']===null?null:(float)$r['price'];$r['product_cost']=$r['product_cost']===null?null:(float)$r['product_cost'];$r['product_extra']=$r['product_extra']===null?null:(float)$r['product_extra'];
+            $r['sale_cost']=$unit!==null&&$unit>0?round($unit*$units,2):null;
+            $r['sold_30d']=$sold[$k]['units']??0;$r['revenue_30d']=round($sold[$k]['revenue']??0,2);
+        }
+        unset($r);
+        usort($rows,static fn($a,$b)=>[$b['revenue_30d'],$a['title']]<=>[$a['revenue_30d'],$b['title']]);
+        $linked=count(array_filter($rows,static fn($r)=>$r['product_id']!==null));
+        return ['items'=>$rows,'totals'=>['listings'=>count($rows),'linked'=>$linked,'unlinked'=>count($rows)-$linked,'without_cost'=>count(array_filter($rows,static fn($r)=>$r['sale_cost']===null))],
+            'listings_synced_at'=>self::syncedAt('ml_listings_synced_at',$companies),'ml_connected'=>self::anyConnected($companies)];
+    }
+
+    /** Repasses das vendas do ML no período (pela data da venda): o que já foi liberado e o que ainda vai liberar. */
+    public static function mlReceivables(string $from, string $to, array $companies): array
+    {
+        self::flowRange('mercadolivre',$from,$to);
+        $db=Database::connection();
+        $stmt=$db->prepare("SELECT r.company_id,r.payment_id,r.order_id,r.approved_at,r.expected_release_at,r.released_at,r.gross_amount,r.fees_amount,r.net_amount,r.reconciliation_status,o.buyer,o.pack_id,o.items_json,o.sold_at
+            FROM marketplace_receivables r LEFT JOIN ml_orders o ON o.order_id=r.order_id
+            WHERE r.provider='mercadolivre' AND ".self::inCompanies($companies,'r.company_id')." AND COALESCE(o.sold_at,r.approved_at)>=? AND COALESCE(o.sold_at,r.approved_at)<DATE_ADD(?,INTERVAL 1 DAY)
+            ORDER BY COALESCE(o.sold_at,r.approved_at) DESC LIMIT 5000");
+        $stmt->execute([$from,$to]);
+        $thumbs=self::thumbnails($companies);
+        $items=[];$t=['released'=>0.0,'released_count'=>0,'pending'=>0.0,'pending_count'=>0,'cancelled_count'=>0,'gross'=>0.0,'fees'=>0.0];
+        foreach($stmt->fetchAll() as $r){
+            $status=$r['reconciliation_status']==='cancelled'?'cancelled':(in_array($r['reconciliation_status'],['available','matched','reconciled'],true)?'released':'pending');
+            $net=(float)$r['net_amount'];
+            $items[]=['company_id'=>(int)$r['company_id'],'payment_id'=>$r['payment_id'],'order_id'=>$r['order_id'],'ref'=>$r['pack_id']?:$r['order_id'],'sold_at'=>$r['sold_at']??$r['approved_at'],'buyer'=>$r['buyer'],
+                'items'=>array_map(static fn($i)=>$i['title']??'',$orderItems=json_decode((string)$r['items_json'],true)?:[]),'thumbnail'=>$thumbs[(string)($orderItems[0]['item_id']??'')]??null,'gross'=>(float)$r['gross_amount'],'fees'=>(float)$r['fees_amount'],'net'=>$net,
+                'release_at'=>$r['released_at']??$r['expected_release_at'],'status'=>$status];
+            if($status==='cancelled'){$t['cancelled_count']++;continue;}
+            $t[$status]+=$net;$t[$status.'_count']++;$t['gross']+=(float)$r['gross_amount'];$t['fees']+=(float)$r['fees_amount'];
+        }
+        // A liberar de todas as vendas (não só do período) e o que libera nos próximos 7 dias.
+        $all=$db->query("SELECT COALESCE(SUM(net_amount),0) total,COUNT(*) n,COALESCE(SUM(CASE WHEN expected_release_at<DATE_ADD(CURDATE(),INTERVAL 8 DAY) THEN net_amount END),0) week,MIN(expected_release_at) next_at
+            FROM marketplace_receivables WHERE provider='mercadolivre' AND reconciliation_status IN ('expected','divergent') AND ".self::inCompanies($companies,'company_id'))->fetch();
+        foreach(['released','pending','gross','fees'] as $k)$t[$k]=round($t[$k],2);
+        return ['from'=>$from,'to'=>$to,'items'=>$items,'totals'=>$t,
+            'pending_all'=>['amount'=>round((float)$all['total'],2),'count'=>(int)$all['n'],'next_7_days'=>round((float)$all['week'],2),'next_at'=>$all['next_at']],
+            'ml_connected'=>self::anyConnected($companies),'ml_orders_synced_at'=>self::syncedAt('ml_orders_synced_at',$companies)];
+    }
+
+    /** Estoque no Full pelos anúncios Full do ML: unidades, custo parado em estoque e valor de venda previsto. */
+    public static function fullInventory(array $companies): array
+    {
+        // shortcut: usa available_quantity do anúncio Full (estoque do Full) — trocar pela API de inventário do Full se precisar de "em processamento".
+        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.permalink,l.units_per_sale,l.status,p.title product_name,p.cost,p.extra_cost
+            FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE l.logistic_type='fulfillment' AND COALESCE(l.status,'')<>'closed' AND ".self::inCompanies($companies,'l.company_id')." ORDER BY l.available_quantity DESC,l.title")->fetchAll();
+        $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];
+        foreach($rows as $r){
+            $qty=max(0,(int)$r['available_quantity']);$price=$r['price']===null?null:(float)$r['price'];
+            $unit=$r['cost']===null?null:((float)$r['cost']+(float)$r['extra_cost'])*(float)$r['units_per_sale'];
+            if($unit!==null&&$unit<=0)$unit=null;
+            $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'product_name'=>$r['product_name'],
+                'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
+            $t['listings']++;$t['units']+=$qty;$t['stock_cost']+=$unit===null?0:$qty*$unit;$t['sale_value']+=$price===null?0:$qty*$price;if($unit===null)$t['without_cost']++;
+        }
+        $t['stock_cost']=round($t['stock_cost'],2);$t['sale_value']=round($t['sale_value'],2);
+        return ['items'=>$items,'totals'=>$t,'listings_synced_at'=>self::syncedAt('ml_listings_synced_at',$companies),'ml_connected'=>self::anyConnected($companies)];
+    }
+
+    /** DRE simplificado do mês: resultado das vendas do ML menos as despesas operacionais lançadas, das empresas escolhidas. */
+    public static function dre(string $month, array $companies): array
+    {
+        if(!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/',$month)) throw new InvalidArgumentException('Mês inválido.');
+        $from=$month.'-01';$to=date('Y-m-t',strtotime($from));
+        $profit=self::profit($from,$to,$companies);
+        $s=Database::connection()->prepare('SELECT id,company_id,spent_on,category,description,amount FROM operating_expenses WHERE spent_on BETWEEN ? AND ? AND '.self::inCompanies($companies,'company_id').' ORDER BY spent_on DESC,id DESC');$s->execute([$from,$to]);
+        $expenses=array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>(int)$r['company_id'],'date'=>$r['spent_on'],'category'=>$r['category'],'description'=>$r['description'],'amount'=>(float)$r['amount']],$s->fetchAll());
+        return ['month'=>$month,'ml_connected'=>$profit['ml_connected'],'missing_cost_products'=>(int)($profit['totals']['missing_cost_products']??0),
+            'lines'=>Profit::dre($profit['totals'],$expenses),'expenses'=>$expenses];
+    }
+
+    public static function addExpense(int $company, string $date, string $category, string $description, float $amount): void
+    {
+        self::companyIds((string)$company);
+        $d=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+        if(!$d||$d->format('Y-m-d')!==$date) throw new InvalidArgumentException('Data inválida.');
+        $category=trim($category);$description=trim($description);
+        if($category===''||mb_strlen($category)>80) throw new InvalidArgumentException('Informe a categoria.');
+        if(mb_strlen($description)>255) throw new InvalidArgumentException('Descrição muito longa.');
+        if(!is_finite($amount)||$amount<=0||$amount>10000000) throw new InvalidArgumentException('Informe um valor maior que zero.');
+        Database::connection()->prepare('INSERT INTO operating_expenses(company_id,spent_on,category,description,amount) VALUES(?,?,?,?,?)')->execute([$company,$date,$category,$description!==''?$description:null,round($amount,2)]);
+    }
+
+    /** Lucro das vendas do ML no período, das empresas escolhidas: cada empresa com os seus anúncios, produtos e alíquota de imposto. */
+    public static function profit(string $from, string $to, array $companies): array
+    {
+        self::flowRange('all',$from,$to);
+        $db=Database::connection();
+        $stmt=$db->prepare('SELECT company_id,order_id,pack_id,shipment_id,status,sold_at,buyer,items_json,tags_json FROM ml_orders WHERE '.self::inCompanies($companies,'company_id').' AND sold_at>=? AND sold_at<DATE_ADD(?,INTERVAL 1 DAY)');
+        $stmt->execute([$from,$to]);
+        $orders=array_map(static fn($o)=>$o+['items'=>json_decode((string)$o['items_json'],true)?:[],'tags'=>json_decode((string)$o['tags_json'],true)?:[]],$stmt->fetchAll());
+        $shipments=[];$ids=array_values(array_unique(array_filter(array_column($orders,'shipment_id'))));
+        foreach(array_chunk($ids,500) as $chunk){
+            $q=$db->prepare('SELECT shipment_id,logistic_type,seller_cost,buyer_cost FROM ml_shipments WHERE shipment_id IN ('.implode(',',array_fill(0,count($chunk),'?')).')');$q->execute($chunk);
+            foreach($q->fetchAll() as $s)$shipments[(string)$s['shipment_id']]=['logistic_type'=>$s['logistic_type'],'seller_cost'=>$s['seller_cost']===null?null:(float)$s['seller_cost'],'buyer_cost'=>$s['buyer_cost']===null?null:(float)$s['buyer_cost']];
+        }
+        // Custo do produto associado ao anúncio (custo + custo extra, × unidades por venda no kit); sem associação, o produto com o mesmo SKU da empresa (ou das duas).
+        $products=[];$bySku=[];
+        foreach($db->query('SELECT id,company_id,sku,title,cost,extra_cost FROM hub_products')->fetchAll() as $p){
+            $x=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost']];
+            $products[$x['product_id']]=$x;$sku=mb_strtolower(trim((string)$p['sku']));
+            if($sku!=='') foreach($companies as $c) if($p['company_id']===null||(int)$p['company_id']===$c) $bySku[$c][$sku]=$x;
+        }
+        $links=[];
+        foreach($db->query("SELECT company_id,item_id,variation_id,product_id,units_per_sale FROM ml_listings WHERE (product_id IS NOT NULL OR link_source='manual') AND ".self::inCompanies($companies,'company_id'))->fetchAll() as $l){
+            $p=$l['product_id']!==null?($products[(string)$l['product_id']]??null):null;
+            $links[(int)$l['company_id']][$l['item_id'].'|'.$l['variation_id']]=$p?$p+['units'=>(float)$l['units_per_sale']]:null;
+        }
+        $sales=[];$taxConfigured=true;
+        foreach($companies as $c){
+            $rate=self::setting('tax_rate:'.$c);$taxConfigured=$taxConfigured&&$rate!==null;
+            $own=array_values(array_filter($orders,static fn($o)=>(int)$o['company_id']===$c));
+            foreach(Profit::mlSales($own,$shipments,$links[$c]??[],$bySku[$c]??[]) as $sale)$sales[]=$sale+['company_id'=>$c,'tax_rate'=>(float)($rate??0)];
+        }
+        $result=Profit::compute($sales,0.0);
+        $result['sales']=array_slice($result['sales'],0,3000);
+        $thumbs=self::thumbnails($companies);
+        foreach($result['sales'] as &$row)$row['thumbnail']=$thumbs[(string)($row['items'][0]['item_id']??'')]??null;
+        unset($row);
+        foreach($result['products'] as &$row)$row['thumbnail']=$thumbs[(string)($row['item_id']??'')]??null;
+        unset($row);
+        return ['from'=>$from,'to'=>$to,'companies'=>$companies,'tax_rate'=>count($companies)===1?(float)(self::setting('tax_rate:'.$companies[0])??0):null,'tax_configured'=>$taxConfigured,
+            'ml_connected'=>self::anyConnected($companies),'ml_orders_synced_at'=>self::syncedAt('ml_orders_synced_at',$companies)]+$result;
+    }
+
+    /** Apaga o produto; os anúncios associados ficam sem produto (e não voltam a associar sozinhos pelo SKU). */
+    public static function deleteHubProduct(int $id): void
+    {
+        $db=Database::connection();$db->beginTransaction();
+        try{
+            $db->prepare("UPDATE ml_listings SET product_id=NULL,link_source='manual' WHERE product_id=?")->execute([$id]);
+            $db->prepare('DELETE FROM hub_products WHERE id=?')->execute([$id]);
+            $db->commit();
+        }catch(Throwable $e){$db->rollBack();throw $e;}
+    }
+
+    public static function deleteExpense(int $id): void
+    {
+        Database::connection()->prepare('DELETE FROM operating_expenses WHERE id=?')->execute([$id]);
+    }
+
+    public static function setting(string $key): ?string
+    {
+        $stmt=Database::connection()->prepare('SELECT setting_value FROM settings WHERE setting_key=?');$stmt->execute([$key]);
+        $value=$stmt->fetchColumn();return $value===false?null:(string)$value;
+    }
+
+    public static function setSetting(string $key, string $value): void
+    {
+        Database::connection()->prepare('INSERT INTO settings(setting_key,setting_value) VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$key,$value]);
+    }
+
+    public static function queueEvent(string $provider, string $eventKey, ?string $topic, array $payload): bool
+    {
+        $stmt = Database::connection()->prepare('INSERT IGNORE INTO webhook_events(provider,event_key,topic,payload_json) VALUES(?,?,?,?)');
+        $stmt->execute([$provider, $eventKey, $topic, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+        return $stmt->rowCount() > 0;
+    }
+
+    private const SOURCES=['all','omie','olist','mercadolivre'];
+
+    /** @return array{0:DateTimeImmutable,1:DateTimeImmutable} */
+    private static function flowRange(string $provider, string $from, string $to): array
+    {
+        if(!in_array($provider,['all','omie','mercadolivre','olist'],true)) throw new InvalidArgumentException('Origem inválida.');
+        $start=DateTimeImmutable::createFromFormat('!Y-m-d',$from);
+        $end=DateTimeImmutable::createFromFormat('!Y-m-d',$to);
+        if(!$start||!$end||$start>$end||$end->diff($start)->days>366) throw new InvalidArgumentException('Período inválido. Use no máximo 366 dias.');
+        return [$start,$end];
+    }
+
+    /** Marca da última sincronização concluída: o painel só recarrega quando ela muda. */
+    public static function syncCursor(): string
+    {
+        return (string)(Database::connection()->query("SELECT COALESCE(MAX(finished_at),'') FROM sync_runs WHERE status='success'")->fetchColumn());
+    }
+
+}
+
+final class SyncLog
+{
+    public static function run(string $provider, string $trigger, callable $callback): int
+    {
+        $db=Database::connection();
+        $stmt=$db->prepare("INSERT INTO sync_runs(provider,trigger_type,status,started_at) VALUES(?,?,'running',NOW())");
+        $stmt->execute([$provider,$trigger]); $id=(int)$db->lastInsertId();
+        try {
+            $count=(int)$callback();
+            $db->prepare("UPDATE sync_runs SET status='success',records_processed=?,finished_at=NOW() WHERE id=?")->execute([$count,$id]);
+            return $count;
+        } catch (Throwable $e) {
+            $db->prepare("UPDATE sync_runs SET status='failed',message=?,finished_at=NOW() WHERE id=?")->execute([substr($e->getMessage(),0,2000),$id]);
+            throw $e;
+        }
+    }
+}

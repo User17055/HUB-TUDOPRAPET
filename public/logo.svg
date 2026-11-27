@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="São Francisco Pet Hub">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3fcf8a"/>
+      <stop offset="1" stop-color="#15905a"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="12" fill="url(#g)"/>
+  <path d="M26.6 13.4c-1.6-1.6-3.9-2.5-6.5-2.5-3.8 0-6.4 1.9-6.4 4.7 0 2.5 1.9 3.7 5.4 4.4l2.1.5c2.3.5 3.3 1.2 3.3 2.4 0 1.5-1.6 2.5-3.9 2.5-2.5 0-4.3-.9-5.5-2.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="29.2" cy="27.6" r="2.4" fill="#d9f7e8"/>
+</svg>

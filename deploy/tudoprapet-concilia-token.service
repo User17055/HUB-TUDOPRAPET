@@ -1,0 +1,7 @@
+[Unit]
+Description=Hub: copia o acesso do ML do robo do CONCILIA para a empresa TudoPraPet (sem renovar)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/php /var/www/tudoprapet/current/backend/bin/borrow-concilia-token.php

@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="pt-BR" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TudoPraPet — Tudo o que seu melhor amigo precisa</title>
+  <meta name="description" content="Ração, petiscos, brinquedos, farmácia e acessórios para cães e gatos. Frete grátis na primeira compra e entrega rápida para todo o Brasil." />
+  <meta name="theme-color" content="#1E3A8A" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://images.unsplash.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS (Play CDN para protótipo; em produção, compile com o CLI do Tailwind) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      future: { hoverOnlyWhenSupported: true },
+      theme: {
+        extend: {
+          colors: {
+            // 30% — azul de confiança, higiene e cuidado
+            brand: { DEFAULT: '#1E3A8A', dark: '#172554', light: '#0EA5E9' },
+            // 10% — laranja de ação e urgência
+            cta: { DEFAULT: '#F97316', dark: '#EA580C' },
+          },
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          borderRadius: { '4xl': '2rem', '5xl': '2.5rem' },
+          boxShadow: {
+            soft: '0 10px 30px -12px rgba(30, 58, 138, 0.18)',
+            card: '0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px -12px rgba(30, 58, 138, 0.14)',
+            lift: '0 28px 50px -22px rgba(30, 58, 138, 0.35)',
+            cta: '0 14px 28px -12px rgba(249, 115, 22, 0.65)',
+          },
+          keyframes: {
+            float: { '0%, 100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-8px)' } },
+            morph: {
+              '0%, 100%': { borderRadius: '58% 42% 46% 54% / 48% 44% 56% 52%' },
+              '50%': { borderRadius: '44% 56% 58% 42% / 56% 46% 54% 44%' },
+            },
+            bump: { '0%': { transform: 'scale(1)' }, '40%': { transform: 'scale(1.35)' }, '100%': { transform: 'scale(1)' } },
+          },
+          animation: {
+            float: 'float 5s ease-in-out infinite',
+            morph: 'morph 14s ease-in-out infinite',
+            bump: 'bump 450ms ease-out',
+          },
+        },
+      },
+    };
+  </script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .container-page { @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8; }
+      .btn { @apply inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-300 hover:scale-105 active:scale-100 focus-visible:outline-none focus-visible:ring-4; }
+      .btn-cta { @apply btn bg-cta px-7 text-white shadow-cta hover:bg-cta-dark focus-visible:ring-orange-200; }
+      .btn-ghost { @apply btn border border-gray-200 bg-white px-6 text-brand hover:border-brand/30 hover:bg-sky-50 focus-visible:ring-sky-200; }
+      .icon-btn { @apply relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-brand transition-all duration-300 hover:scale-105 hover:bg-sky-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200; }
+      .eyebrow { @apply text-sm font-semibold text-sky-600; }
+      .section-title { @apply font-display text-2xl font-bold tracking-tight text-brand-dark sm:text-3xl lg:text-4xl; }
+    }
+  </style>
+  <style>
+    .blob { border-radius: 58% 42% 46% 54% / 48% 44% 56% 52%; }
+    .no-scrollbar { scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+
+<body class="bg-white font-sans text-gray-600 antialiased selection:bg-sky-100 selection:text-brand-dark">
+  <a href="#conteudo" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-white">Pular para o conteúdo</a>
+
+  <!-- ============ BARRA DE AVISO ============ -->
+  <div class="bg-brand text-white">
+    <p class="container-page flex h-9 items-center justify-center gap-2 text-center text-xs font-medium sm:text-sm">
+      <i data-lucide="truck" class="h-4 w-4 shrink-0 text-sky-300"></i>
+      <span><strong class="font-semibold">Frete grátis</strong> na primeira compra<span class="hidden sm:inline"> · Entrega expressa em até 24h nas capitais</span></span>
+    </p>
+  </div>
+
+  <!-- ============ HEADER ============ -->
+  <header id="site-header" class="sticky top-0 z-40 border-b border-gray-100 bg-white/85 backdrop-blur-xl transition-shadow duration-300 data-[scrolled=true]:shadow-soft">
+    <div class="container-page flex h-16 items-center gap-2 lg:h-20">
+      <button type="button" class="icon-btn -ml-2 lg:hidden" data-open-drawer="mobile-menu" aria-controls="mobile-menu" aria-label="Abrir menu">
+        <i data-lucide="menu" class="h-6 w-6"></i>
+      </button>
+
+      <a href="#" class="flex items-center gap-2.5 rounded-2xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200" aria-label="TudoPraPet — página inicial">
+        <span class="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-brand-light to-brand text-white shadow-soft">
+          <i data-lucide="paw-print" class="h-5 w-5"></i>
+        </span>
+        <span class="font-display text-xl font-extrabold tracking-tight text-brand-dark">Tudo<span class="text-brand-light">Pra</span>Pet</span>
+      </a>
+
+      <nav aria-label="Categorias principais" class="hidden flex-1 justify-center lg:flex">
+        <ul class="flex items-center gap-1">
+          <li><a href="#ofertas" data-filter-link="caes" class="flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-gray-600 transition-all duration-300 hover:bg-sky-50 hover:text-brand"><i data-lucide="dog" class="h-4 w-4"></i>Cães</a></li>
+          <li><a href="#ofertas" data-filter-link="gatos" class="flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-gray-600 transition-all duration-300 hover:bg-sky-50 hover:text-brand"><i data-lucide="cat" class="h-4 w-4"></i>Gatos</a></li>
+          <li><a href="#categorias" class="flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-gray-600 transition-all duration-300 hover:bg-sky-50 hover:text-brand"><i data-lucide="pill" class="h-4 w-4"></i>Farmácia</a></li>
+          <li>
+            <a href="#ofertas" data-filter-link="todos" class="flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-gray-600 transition-all duration-300 hover:bg-orange-50 hover:text-cta-dark">
+              <i data-lucide="badge-percent" class="h-4 w-4"></i>Ofertas
+              <span class="rounded-full bg-cta px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">-40%</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="ml-auto flex items-center gap-1 sm:gap-2 lg:ml-0">
+        <button type="button" id="search-toggle" class="icon-btn hidden lg:inline-flex" aria-controls="search-bar" aria-expanded="false" aria-label="Buscar produtos">
+          <i data-lucide="search" class="h-5 w-5"></i>
+        </button>
+        <button type="button" class="icon-btn bg-sky-50" data-open-drawer="cart-drawer" aria-controls="cart-drawer" aria-label="Abrir carrinho">
+          <i data-lucide="shopping-cart" class="h-5 w-5"></i>
+          <span id="cart-badge" class="absolute -right-0.5 -top-0.5 hidden h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-cta px-1 text-[11px] font-bold text-white ring-2 ring-white" aria-hidden="true">0</span>
+          <span id="cart-sr" class="sr-only">Carrinho vazio</span>
+        </button>
+        <a href="#entrar" class="btn h-11 w-11 bg-brand text-white shadow-soft hover:bg-brand-dark focus-visible:ring-sky-200 sm:w-auto sm:px-5">
+          <i data-lucide="user-round" class="h-5 w-5"></i>
+          <span class="sr-only sm:not-sr-only">Entrar</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Busca: sempre visível no mobile (compra rápida), alternável no desktop -->
+    <div id="search-bar" class="border-t border-gray-100 lg:hidden">
+      <form id="search-form" role="search" class="container-page py-3">
+        <label for="search-input" class="sr-only">Buscar produtos</label>
+        <div class="relative">
+          <i data-lucide="search" class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400"></i>
+          <input id="search-input" type="search" name="q" autocomplete="off" placeholder="O que seu pet precisa hoje?" class="h-12 w-full rounded-full border-0 bg-gray-50 pl-12 pr-28 text-[15px] text-brand-dark ring-1 ring-gray-200 transition placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-400" />
+          <button type="submit" class="btn absolute right-1.5 top-1/2 h-9 -translate-y-1/2 bg-brand px-4 text-sm text-white hover:bg-brand-dark focus-visible:ring-sky-200">Buscar</button>
+        </div>
+      </form>
+    </div>
+  </header>
+
+  <!-- ============ MENU MOBILE (drawer) ============ -->
+  <div id="mobile-menu" class="group fixed inset-0 z-50 hidden lg:hidden" data-open="false" role="dialog" aria-modal="true" aria-label="Menu">
+    <div data-close-drawer class="absolute inset-0 bg-brand-dark/40 opacity-0 backdrop-blur-sm transition-opacity duration-300 group-data-[open=true]:opacity-100"></div>
+    <nav aria-label="Menu principal" class="absolute inset-y-0 left-0 flex w-[86%] max-w-sm -translate-x-full flex-col rounded-r-4xl bg-white shadow-2xl transition-transform duration-300 group-data-[open=true]:translate-x-0">
+      <div class="flex items-center justify-between px-5 py-4">
+        <span class="font-display text-lg font-extrabold text-brand-dark">Tudo<span class="text-brand-light">Pra</span>Pet</span>
+        <button type="button" class="icon-btn -mr-2" data-close-drawer data-autofocus aria-label="Fechar menu"><i data-lucide="x" class="h-6 w-6"></i></button>
+      </div>
+      <ul class="space-y-1 px-3">
+        <li><a href="#ofertas" data-filter-link="caes" data-close-drawer class="flex items-center gap-3 rounded-2xl px-3 py-3 font-semibold text-brand-dark hover:bg-sky-50"><span class="grid h-10 w-10 place-items-center rounded-full bg-sky-100 text-sky-700"><i data-lucide="dog" class="h-5 w-5"></i></span>Cães</a></li>
+        <li><a href="#ofertas" data-filter-link="gatos" data-close-drawer class="flex items-center gap-3 rounded-2xl px-3 py-3 font-semibold text-brand-dark hover:bg-sky-50"><span class="grid h-10 w-10 place-items-center rounded-full bg-violet-100 text-violet-700"><i data-lucide="cat" class="h-5 w-5"></i></span>Gatos</a></li>
+        <li><a href="#categorias" data-close-drawer class="flex items-center gap-3 rounded-2xl px-3 py-3 font-semibold text-brand-dark hover:bg-sky-50"><span class="grid h-10 w-10 place-items-center rounded-full bg-emerald-100 text-emerald-700"><i data-lucide="pill" class="h-5 w-5"></i></span>Farmácia</a></li>
+        <li><a href="#ofertas" data-filter-link="todos" data-close-drawer class="flex items-center gap-3 rounded-2xl px-3 py-3 font-semibold text-brand-dark hover:bg-orange-50"><span class="grid h-10 w-10 place-items-center rounded-full bg-orange-100 text-orange-700"><i data-lucide="badge-percent" class="h-5 w-5"></i></span>Ofertas<span class="ml-auto rounded-full bg-cta px-2 py-0.5 text-xs font-bold text-white">Até 40% OFF</span></a></li>
+      </ul>
+      <div class="mx-5 my-4 h-px bg-gray-100"></div>
+      <ul class="space-y-1 px-3 text-[15px]">
+        <li><a href="#entrar" class="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-gray-600 hover:bg-gray-50"><i data-lucide="package" class="h-5 w-5 text-gray-400"></i>Meus pedidos</a></li>
+        <li><a href="#vet" class="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-gray-600 hover:bg-gray-50"><i data-lucide="stethoscope" class="h-5 w-5 text-gray-400"></i>Falar com veterinário</a></li>
+        <li><a href="#ajuda" class="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-gray-600 hover:bg-gray-50"><i data-lucide="headset" class="h-5 w-5 text-gray-400"></i>Central de ajuda</a></li>
+      </ul>
+      <div class="mt-auto p-5">
+        <a href="#entrar" class="btn h-12 w-full bg-brand text-white hover:bg-brand-dark focus-visible:ring-sky-200"><i data-lucide="user-round" class="h-5 w-5"></i>Entrar ou criar conta</a>
+      </div>
+    </nav>
+  </div>
+
+  <main id="conteudo">
+    <!-- ============ HERO ============ -->
+    <section class="relative overflow-hidden bg-gradient-to-b from-sky-50 via-white to-white" aria-labelledby="hero-title">
+      <div aria-hidden="true" class="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sky-100/70 blur-3xl"></div>
+      <div aria-hidden="true" class="pointer-events-none absolute -bottom-32 -left-32 h-80 w-80 rounded-full bg-orange-100/50 blur-3xl"></div>
+
+      <div class="container-page relative grid items-center gap-10 pb-14 pt-8 sm:pt-12 lg:grid-cols-2 lg:gap-8 lg:pb-24 lg:pt-16">
+        <div class="text-center lg:text-left">
+          <p class="inline-flex items-center gap-2 rounded-full bg-white py-1.5 pl-1.5 pr-4 text-xs font-semibold text-brand shadow-card ring-1 ring-sky-100 sm:text-sm">
+            <span class="grid h-6 w-6 place-items-center rounded-full bg-cta text-white"><i data-lucide="sparkles" class="h-3.5 w-3.5"></i></span>
+            Mais de 12 mil produtos para cães e gatos
+          </p>
+
+          <h1 id="hero-title" class="mt-6 font-display text-[2.6rem] font-extrabold leading-[1.05] tracking-tight text-brand-dark sm:text-6xl xl:text-7xl">
+            Tudo o que seu
+            <span class="relative whitespace-nowrap">
+              <span class="relative z-10 bg-gradient-to-r from-brand-light to-blue-700 bg-clip-text text-transparent">melhor amigo</span>
+              <svg aria-hidden="true" viewBox="0 0 300 18" preserveAspectRatio="none" class="absolute -bottom-1 left-0 h-3 w-full text-sky-200 sm:-bottom-2 sm:h-4"><path d="M3 13C60 5 140 2 297 9" stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none"/></svg>
+            </span>
+            precisa, em um só lugar.
+          </h1>
+
+          <p class="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-gray-600 sm:text-xl lg:mx-0">
+            Frete grátis na primeira compra e entrega rápida para todo o Brasil.
+          </p>
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
+            <a href="#ofertas" class="btn-cta h-14 text-base">
+              Ver Ofertas Especiais
+              <i data-lucide="arrow-right" class="h-5 w-5"></i>
+            </a>
+            <a href="#categorias" class="btn-ghost h-14 text-base">Explorar categorias</a>
+          </div>
+
+          <div class="mt-9 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
+            <div class="flex -space-x-3">
+              <img src="https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=96&h=96&q=70" alt="" class="h-11 w-11 rounded-full object-cover ring-[3px] ring-white" />
+              <img src="https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=96&h=96&q=70" alt="" class="h-11 w-11 rounded-full object-cover ring-[3px] ring-white" />
+              <img src="https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=96&h=96&q=70" alt="" class="h-11 w-11 rounded-full object-cover ring-[3px] ring-white" />
+              <span class="grid h-11 w-11 place-items-center rounded-full bg-sky-100 text-xs font-bold text-brand ring-[3px] ring-white">+12k</span>
+            </div>
+            <div class="text-sm">
+              <div class="flex items-center justify-center gap-0.5 sm:justify-start" aria-hidden="true">
+                <i data-lucide="star" class="h-4 w-4 fill-amber-400 text-amber-400"></i><i data-lucide="star" class="h-4 w-4 fill-amber-400 text-amber-400"></i><i data-lucide="star" class="h-4 w-4 fill-amber-400 text-amber-400"></i><i data-lucide="star" class="h-4 w-4 fill-amber-400 text-amber-400"></i><i data-lucide="star" class="h-4 w-4 fill-amber-400 text-amber-400"></i>
+              </div>
+              <p class="mt-0.5 text-gray-600"><strong class="font-semibold text-brand-dark">4,9 de 5</strong> por mais de 12 mil tutores</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Composição orgânica: cão + gato -->
+        <div class="relative mx-auto aspect-square w-full max-w-[25rem] sm:max-w-[30rem] lg:max-w-[36rem]">
+          <div aria-hidden="true" class="blob absolute inset-[6%] animate-morph bg-gradient-to-br from-sky-200 via-sky-100 to-white"></div>
+          <svg aria-hidden="true" class="absolute -right-1 top-[4%] h-20 w-20 text-sky-300 sm:h-28 sm:w-28" viewBox="0 0 100 100" fill="currentColor">
+            <defs><pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.5"/></pattern></defs>
+            <rect width="100" height="100" fill="url(#dots)"/>
+          </svg>
+
+          <figure class="blob absolute right-[2%] top-[2%] h-[80%] w-[80%] animate-morph overflow-hidden shadow-lift ring-8 ring-white">
+            <img
+              src="https://images.unsplash.com/photo-1558788353-f76d92427f16?auto=format&fit=crop&w=720&h=720&q=80"
+              srcset="https://images.unsplash.com/photo-1558788353-f76d92427f16?auto=format&fit=crop&w=480&h=480&q=80 480w, https://images.unsplash.com/photo-1558788353-f76d92427f16?auto=format&fit=crop&w=960&h=960&q=80 960w"
+              sizes="(min-width: 1024px) 460px, 80vw"
+              alt="Golden retriever feliz, de boca aberta, olhando para a câmera"
+              class="h-full w-full object-cover" fetchpriority="high" />
+          </figure>
+
+          <figure class="absolute bottom-[2%] left-[2%] h-[44%] w-[44%] overflow-hidden rounded-full shadow-lift ring-8 ring-white">
+            <img
+              src="https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&w=480&h=480&q=80"
+              alt="Gato rajado de olhos verdes olhando para o alto"
+              class="h-full w-full object-cover" />
+          </figure>
+
+          <div class="absolute left-0 top-[14%] flex animate-float items-center gap-2.5 rounded-2xl bg-white/95 py-2.5 pl-2.5 pr-4 shadow-soft ring-1 ring-black/5 backdrop-blur">
+            <span class="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600"><i data-lucide="truck" class="h-5 w-5"></i></span>
+            <span class="text-left leading-tight">
+              <strong class="block text-sm font-bold text-brand-dark">Entrega em 24h</strong>
+              <span class="text-xs text-gray-500">nas capitais</span>
+            </span>
+          </div>
+
+          <div class="absolute bottom-[8%] right-0 flex animate-float items-center gap-2.5 rounded-2xl bg-white/95 py-2.5 pl-2.5 pr-4 shadow-soft ring-1 ring-black/5 backdrop-blur [animation-delay:1.8s]">
+            <span class="grid h-9 w-9 place-items-center rounded-xl bg-orange-50 text-cta"><i data-lucide="stethoscope" class="h-5 w-5"></i></span>
+            <span class="text-left leading-tight">
+              <strong class="block text-sm font-bold text-brand-dark">Vet online</strong>
+              <span class="text-xs text-gray-500">7 dias por semana</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CATEGORIAS RÁPIDAS ============ -->
+    <section id="categorias" class="scroll-mt-40 lg:scroll-mt-24 py-12 lg:py-20" aria-labelledby="categorias-title">
+      <div class="container-page">
+        <div class="flex items-end justify-between gap-4">
+          <div>
+            <p class="eyebrow">Navegue rápido</p>
+            <h2 id="categorias-title" class="section-title mt-1">Compre por categoria</h2>
+          </div>
+          <a href="#ofertas" class="group hidden items-center gap-1 text-sm font-semibold text-brand hover:text-sky-600 sm:inline-flex">
+            Ver todas <i data-lucide="arrow-right" class="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1"></i>
+          </a>
+        </div>
+
+        <ul class="mt-8 grid grid-cols-5 gap-1 sm:gap-4 lg:gap-6">
+          <li>
+            <a href="#ofertas" class="group flex flex-col items-center gap-2.5 rounded-3xl px-1 py-3 text-center transition-all duration-300 sm:gap-3 sm:bg-gray-50 sm:p-5 lg:p-7 sm:hover:-translate-y-1 sm:hover:bg-white sm:hover:shadow-card">
+              <span class="grid h-14 w-14 place-items-center rounded-full bg-amber-100 text-amber-700 transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20 lg:h-24 lg:w-24"><i data-lucide="soup" class="h-6 w-6 sm:h-8 sm:w-8 lg:h-9 lg:w-9"></i></span>
+              <span class="text-[0.72rem] font-semibold leading-tight text-brand-dark sm:text-base">Ração</span>
+              <span class="hidden text-xs text-gray-500 lg:block">+2.300 itens</span>
+            </a>
+          </li>
+          <li>
+            <a href="#ofertas" class="group flex flex-col items-center gap-2.5 rounded-3xl px-1 py-3 text-center transition-all duration-300 sm:gap-3 sm:bg-gray-50 sm:p-5 lg:p-7 sm:hover:-translate-y-1 sm:hover:bg-white sm:hover:shadow-card">
+              <span class="grid h-14 w-14 place-items-center rounded-full bg-sky-100 text-sky-700 transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20 lg:h-24 lg:w-24"><i data-lucide="volleyball" class="h-6 w-6 sm:h-8 sm:w-8 lg:h-9 lg:w-9"></i></span>
+              <span class="text-[0.72rem] font-semibold leading-tight text-brand-dark sm:text-base">Brinquedos</span>
+              <span class="hidden text-xs text-gray-500 lg:block">+1.800 itens</span>
+            </a>
+          </li>
+          <li>
+            <a href="#ofertas" class="group flex flex-col items-center gap-2.5 rounded-3xl px-1 py-3 text-center transition-all duration-300 sm:gap-3 sm:bg-gray-50 sm:p-5 lg:p-7 sm:hover:-translate-y-1 sm:hover:bg-white sm:hover:shadow-card">
+              <span class="grid h-14 w-14 place-items-center rounded-full bg-rose-100 text-rose-600 transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20 lg:h-24 lg:w-24"><i data-lucide="bone" class="h-6 w-6 sm:h-8 sm:w-8 lg:h-9 lg:w-9"></i></span>
+              <span class="text-[0.72rem] font-semibold leading-tight text-brand-dark sm:text-base">Petiscos</span>
+              <span class="hidden text-xs text-gray-500 lg:block">+950 itens</span>
+            </a>
+          </li>
+          <li>
+            <a href="#ofertas" class="group flex flex-col items-center gap-2.5 rounded-3xl px-1 py-3 text-center transition-all duration-300 sm:gap-3 sm:bg-gray-50 sm:p-5 lg:p-7 sm:hover:-translate-y-1 sm:hover:bg-white sm:hover:shadow-card">
+              <span class="grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-700 transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20 lg:h-24 lg:w-24"><i data-lucide="heart-pulse" class="h-6 w-6 sm:h-8 sm:w-8 lg:h-9 lg:w-9"></i></span>
+              <span class="text-[0.72rem] font-semibold leading-tight text-brand-dark sm:text-base">Saúde</span>
+              <span class="hidden text-xs text-gray-500 lg:block">+1.100 itens</span>
+            </a>
+          </li>
+          <li>
+            <a href="#ofertas" class="group flex flex-col items-center gap-2.5 rounded-3xl px-1 py-3 text-center transition-all duration-300 sm:gap-3 sm:bg-gray-50 sm:p-5 lg:p-7 sm:hover:-translate-y-1 sm:hover:bg-white sm:hover:shadow-card">
+              <span class="grid h-14 w-14 place-items-center rounded-full bg-violet-100 text-violet-700 transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20 lg:h-24 lg:w-24"><i data-lucide="shirt" class="h-6 w-6 sm:h-8 sm:w-8 lg:h-9 lg:w-9"></i></span>
+              <span class="text-[0.72rem] font-semibold leading-tight text-brand-dark sm:text-base">Acessórios</span>
+              <span class="hidden text-xs text-gray-500 lg:block">+3.400 itens</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ PRODUTOS EM DESTAQUE (carrossel) ============ -->
+    <section id="ofertas" class="scroll-mt-40 lg:scroll-mt-24 bg-gray-50 py-14 lg:py-20" aria-labelledby="ofertas-title">
+      <div class="container-page">
+        <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <p class="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700 ring-1 ring-orange-100 sm:text-sm">
+              <span class="relative flex h-2 w-2">
+                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta opacity-75"></span>
+                <span class="relative inline-flex h-2 w-2 rounded-full bg-cta"></span>
+              </span>
+              Ofertas terminam em <time id="countdown" class="tabular-nums">--:--:--</time>
+            </p>
+            <h2 id="ofertas-title" class="section-title mt-3">Destaques da semana</h2>
+          </div>
+
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex gap-2" role="group" aria-label="Filtrar produtos">
+              <button type="button" data-filter="todos" aria-pressed="true" class="filter-chip btn h-10 px-4 text-sm ring-1 ring-gray-200 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:ring-brand bg-white text-gray-600 focus-visible:ring-sky-200">Todos</button>
+              <button type="button" data-filter="caes" aria-pressed="false" class="filter-chip btn h-10 px-4 text-sm ring-1 ring-gray-200 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:ring-brand bg-white text-gray-600 focus-visible:ring-sky-200">Cães</button>
+              <button type="button" data-filter="gatos" aria-pressed="false" class="filter-chip btn h-10 px-4 text-sm ring-1 ring-gray-200 aria-pressed:bg-brand aria-pressed:text-white aria-pressed:ring-brand bg-white text-gray-600 focus-visible:ring-sky-200">Gatos</button>
+            </div>
+            <div class="hidden gap-2 sm:flex">
+              <button type="button" id="carousel-prev" class="icon-btn bg-white shadow-card ring-1 ring-gray-100 disabled:pointer-events-none disabled:opacity-40" aria-label="Produtos anteriores"><i data-lucide="chevron-left" class="h-5 w-5"></i></button>
+              <button type="button" id="carousel-next" class="icon-btn bg-white shadow-card ring-1 ring-gray-100 disabled:pointer-events-none disabled:opacity-40" aria-label="Próximos produtos"><i data-lucide="chevron-right" class="h-5 w-5"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <ul id="product-track" class="no-scrollbar -mx-4 mt-8 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-4 pt-2 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:scroll-px-0 lg:gap-6 lg:px-0"></ul>
+
+        <div class="mx-auto mt-4 h-1 w-40 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+          <div id="carousel-progress" class="h-full rounded-full bg-brand-light transition-transform duration-300"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PROPOSTA DE VALOR ============ -->
+    <section class="py-14 lg:py-20" aria-labelledby="valor-title">
+      <div class="container-page">
+        <div class="relative overflow-hidden rounded-4xl bg-brand px-6 py-10 sm:px-10 lg:rounded-5xl lg:px-14 lg:py-14">
+          <div aria-hidden="true" class="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-light/30 blur-3xl"></div>
+          <div aria-hidden="true" class="pointer-events-none absolute -bottom-10 left-1/3 h-56 w-56 rounded-full bg-sky-400/10 blur-2xl"></div>
+          <i data-lucide="paw-print" aria-hidden="true" class="pointer-events-none absolute -bottom-8 -right-6 h-44 w-44 rotate-12 text-white/5"></i>
+
+          <h2 id="valor-title" class="sr-only">Por que comprar na TudoPraPet</h2>
+          <ul class="relative grid gap-8 md:grid-cols-3 md:gap-0 md:divide-x md:divide-white/10">
+            <li class="flex gap-4 md:flex-col md:pr-8">
+              <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/10 text-sky-300 ring-1 ring-white/15"><i data-lucide="truck" class="h-7 w-7"></i></span>
+              <div>
+                <h3 class="font-display text-lg font-bold text-white lg:text-xl">Entrega Expressa</h3>
+                <p class="mt-1.5 text-sm leading-relaxed text-blue-100/80 lg:text-[15px]">Receba em até 24h nas capitais, com rastreio em tempo real para todo o Brasil.</p>
+              </div>
+            </li>
+            <li id="vet" class="flex gap-4 md:flex-col md:px-8">
+              <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/10 text-sky-300 ring-1 ring-white/15"><i data-lucide="stethoscope" class="h-7 w-7"></i></span>
+              <div>
+                <h3 class="font-display text-lg font-bold text-white lg:text-xl">Atendimento Veterinário Especializado</h3>
+                <p class="mt-1.5 text-sm leading-relaxed text-blue-100/80 lg:text-[15px]">Tire dúvidas sobre alimentação e saúde com médicos-veterinários, 7 dias por semana.</p>
+              </div>
+            </li>
+            <li class="flex gap-4 md:flex-col md:pl-8">
+              <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/10 text-sky-300 ring-1 ring-white/15"><i data-lucide="shield-check" class="h-7 w-7"></i></span>
+              <div>
+                <h3 class="font-display text-lg font-bold text-white lg:text-xl">Compra Segura</h3>
+                <p class="mt-1.5 text-sm leading-relaxed text-blue-100/80 lg:text-[15px]">Pagamento criptografado, Pix aprovado na hora e troca garantida em até 7 dias.</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ CUPOM / NEWSLETTER ============ -->
+    <section class="pb-16 lg:pb-24" aria-labelledby="cupom-title">
+      <div class="container-page">
+        <div class="relative grid items-center gap-10 overflow-hidden rounded-4xl bg-sky-50 px-6 py-10 ring-1 ring-sky-100 sm:px-10 lg:grid-cols-2 lg:gap-12 lg:rounded-5xl lg:px-14 lg:py-14">
+          <div class="relative text-center lg:text-left">
+            <p class="eyebrow">Clube TudoPraPet</p>
+            <h2 id="cupom-title" class="section-title mt-2">Ganhe <span class="text-cta-dark">10% OFF</span> na sua primeira compra</h2>
+            <p class="mx-auto mt-3 max-w-md text-gray-600 lg:mx-0">Cadastre seu e-mail e receba o cupom na hora, além de ofertas exclusivas para o seu pet.</p>
+
+            <form id="newsletter-form" class="mx-auto mt-6 flex max-w-md flex-col gap-3 sm:flex-row lg:mx-0" novalidate>
+              <label for="newsletter-email" class="sr-only">Seu e-mail</label>
+              <input id="newsletter-email" type="email" required autocomplete="email" placeholder="seuemail@exemplo.com" class="h-14 w-full rounded-full border-0 bg-white px-6 sm:w-auto sm:flex-1 text-brand-dark shadow-card ring-1 ring-gray-200 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-400" />
+              <button type="submit" class="btn-cta h-14 shrink-0">Quero meu cupom</button>
+            </form>
+            <p id="newsletter-feedback" class="mt-3 min-h-[1.25rem] text-sm text-gray-500" aria-live="polite">Sem spam. Você pode sair quando quiser.</p>
+          </div>
+
+          <div class="relative mx-auto w-full max-w-[18rem] sm:max-w-xs lg:max-w-sm">
+            <div aria-hidden="true" class="blob absolute inset-0 translate-x-4 translate-y-4 animate-morph bg-sky-200/80"></div>
+            <img src="https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=640&h=640&q=80" alt="Beagle sorridente olhando para a câmera" loading="lazy" class="blob relative aspect-square w-full animate-morph object-cover shadow-lift ring-8 ring-white" />
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="bg-brand-dark text-blue-100/80" aria-labelledby="footer-title">
+    <h2 id="footer-title" class="sr-only">Rodapé</h2>
+    <div class="container-page grid gap-10 py-14 lg:grid-cols-12 lg:gap-8 lg:py-20">
+      <div class="lg:col-span-4">
+        <a href="#" class="inline-flex items-center gap-2.5" aria-label="TudoPraPet — voltar ao topo">
+          <span class="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-brand-light to-brand text-white ring-1 ring-white/10"><i data-lucide="paw-print" class="h-5 w-5"></i></span>
+          <span class="font-display text-xl font-extrabold tracking-tight text-white">Tudo<span class="text-sky-300">Pra</span>Pet</span>
+        </a>
+        <p class="mt-4 max-w-sm text-sm leading-relaxed">Ração, petiscos, farmácia e acessórios com carinho de verdade — e entrega rápida para todo o Brasil.</p>
+
+        <ul class="mt-6 flex gap-2" aria-label="Redes sociais">
+          <li><a href="#" aria-label="Instagram" class="grid h-11 w-11 place-items-center rounded-full bg-white/5 text-white ring-1 ring-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/15"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".8" fill="currentColor"/></svg></a></li>
+          <li><a href="#" aria-label="Facebook" class="grid h-11 w-11 place-items-center rounded-full bg-white/5 text-white ring-1 ring-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/15"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg></a></li>
+          <li><a href="#" aria-label="TikTok" class="grid h-11 w-11 place-items-center rounded-full bg-white/5 text-white ring-1 ring-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/15"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12a4 4 0 1 0 4 4V3c.5 2.6 2.4 4.5 5 5"/></svg></a></li>
+          <li><a href="#" aria-label="YouTube" class="grid h-11 w-11 place-items-center rounded-full bg-white/5 text-white ring-1 ring-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/15"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 17a24 24 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.6 49.6 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24 24 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.6 49.6 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/></svg></a></li>
+          <li><a href="#" aria-label="WhatsApp" class="grid h-11 w-11 place-items-center rounded-full bg-white/5 text-white ring-1 ring-white/10 transition-all duration-300 hover:scale-105 hover:bg-white/15"><i data-lucide="message-circle" class="h-5 w-5"></i></a></li>
+        </ul>
+      </div>
+
+      <nav class="grid grid-cols-2 gap-8 sm:grid-cols-[1fr_1fr_1fr_1.4fr] lg:col-span-8" aria-label="Links institucionais">
+        <div>
+          <h3 class="font-display text-sm font-bold text-white">Institucional</h3>
+          <ul class="mt-4 space-y-3 text-sm">
+            <li><a href="#" class="transition-colors hover:text-white">Sobre a TudoPraPet</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Nossas lojas</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Trabalhe conosco</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Blog do Tutor</a></li>
+          </ul>
+        </div>
+        <div id="ajuda">
+          <h3 class="font-display text-sm font-bold text-white">Ajuda</h3>
+          <ul class="mt-4 space-y-3 text-sm">
+            <li><a href="#" class="transition-colors hover:text-white">Central de ajuda</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Rastrear pedido</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Trocas e devoluções</a></li>
+            <li><a href="#" class="transition-colors hover:text-white">Prazos de entrega</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="font-display text-sm font-bold text-white">Categorias</h3>
+          <ul class="mt-4 space-y-3 text-sm">
+            <li><a href="#ofertas" data-filter-link="caes" class="transition-colors hover:text-white">Cães</a></li>
+            <li><a href="#ofertas" data-filter-link="gatos" class="transition-colors hover:text-white">Gatos</a></li>
+            <li><a href="#categorias" class="transition-colors hover:text-white">Farmácia</a></li>
+            <li><a href="#ofertas" data-filter-link="todos" class="transition-colors hover:text-white">Ofertas</a></li>
+          </ul>
+        </div>
+        <div class="col-span-2 sm:col-span-1">
+          <h3 class="font-display text-sm font-bold text-white">Atendimento</h3>
+          <ul class="mt-4 space-y-3 text-sm">
+            <li class="flex items-center gap-2"><i data-lucide="phone" class="h-4 w-4 text-sky-300"></i>0800 000 0000</li>
+            <li class="flex items-center gap-2"><i data-lucide="mail" class="h-4 w-4 text-sky-300"></i><a href="mailto:contato@tudoprapet.com.br" class="transition-colors hover:text-white">contato@tudoprapet.com.br</a></li>
+            <li class="flex items-start gap-2"><i data-lucide="clock" class="mt-0.5 h-4 w-4 shrink-0 text-sky-300"></i>Seg a sáb, 8h às 20h</li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+
+    <div class="border-t border-white/10">
+      <div class="container-page grid gap-8 py-8 lg:grid-cols-2 lg:items-center">
+        <div>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-blue-100/60">Formas de pagamento</h3>
+          <ul class="mt-3 flex flex-wrap gap-2" aria-label="Formas de pagamento aceitas">
+            <li class="flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-bold text-[#32BCAD]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z" opacity=".25"/><path d="m12 6 6 6-6 6-6-6z"/></svg>pix</li>
+            <li class="flex h-9 items-center rounded-lg bg-white px-3 text-sm font-extrabold italic tracking-tight text-[#1A1F71]">VISA</li>
+            <li class="flex h-9 items-center rounded-lg bg-white px-3" aria-label="Mastercard"><svg class="h-5 w-8" viewBox="0 0 32 20" aria-hidden="true"><circle cx="11" cy="10" r="8" fill="#EB001B"/><circle cx="21" cy="10" r="8" fill="#F79E1B"/><path d="M16 3.8a8 8 0 0 1 0 12.4 8 8 0 0 1 0-12.4z" fill="#FF5F00"/></svg></li>
+            <li class="flex h-9 items-center rounded-lg bg-white px-3 text-sm font-extrabold text-gray-900">elo</li>
+            <li class="flex h-9 items-center rounded-lg bg-[#2E77BC] px-3 text-xs font-extrabold tracking-wider text-white">AMEX</li>
+            <li class="flex h-9 items-center rounded-lg bg-[#B3131B] px-3 text-xs font-bold text-white">Hipercard</li>
+            <li class="flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-gray-700"><i data-lucide="barcode" class="h-4 w-4"></i>Boleto</li>
+          </ul>
+        </div>
+        <div class="lg:justify-self-end">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-blue-100/60 lg:text-right">Segurança</h3>
+          <ul class="mt-3 flex flex-wrap gap-2 lg:justify-end">
+            <li class="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs ring-1 ring-white/10"><i data-lucide="lock" class="h-4 w-4 text-emerald-400"></i><span><strong class="block font-semibold text-white">Site seguro</strong>Certificado SSL</span></li>
+            <li class="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs ring-1 ring-white/10"><i data-lucide="badge-check" class="h-4 w-4 text-emerald-400"></i><span><strong class="block font-semibold text-white">Compra garantida</strong>Troca em 7 dias</span></li>
+            <li class="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-xs ring-1 ring-white/10"><i data-lucide="shield-check" class="h-4 w-4 text-emerald-400"></i><span><strong class="block font-semibold text-white">Dados protegidos</strong>Conforme a LGPD</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t border-white/10">
+      <div class="container-page flex flex-col gap-3 py-6 text-xs text-blue-100/60 sm:flex-row sm:items-center sm:justify-between">
+        <p>© <span id="year">2026</span> TudoPraPet. Todos os direitos reservados. · CNPJ 00.000.000/0000-00</p>
+        <ul class="flex gap-5">
+          <li><a href="#" class="hover:text-white">Privacidade</a></li>
+          <li><a href="#" class="hover:text-white">Termos de uso</a></li>
+          <li><a href="#" class="hover:text-white">Cookies</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ============ CARRINHO (drawer) ============ -->
+  <div id="cart-drawer" class="group fixed inset-0 z-50 hidden" data-open="false" role="dialog" aria-modal="true" aria-labelledby="cart-title">
+    <div data-close-drawer class="absolute inset-0 bg-brand-dark/40 opacity-0 backdrop-blur-sm transition-opacity duration-300 group-data-[open=true]:opacity-100"></div>
+    <aside class="absolute inset-y-0 right-0 flex w-full max-w-md translate-x-full flex-col bg-white shadow-2xl transition-transform duration-300 group-data-[open=true]:translate-x-0 sm:rounded-l-4xl">
+      <header class="flex items-center justify-between border-b border-gray-100 px-6 py-5">
+        <h2 id="cart-title" class="font-display text-lg font-bold text-brand-dark">Seu carrinho <span id="cart-title-count" class="font-sans text-sm font-medium text-gray-500"></span></h2>
+        <button type="button" class="icon-btn -mr-2" data-close-drawer data-autofocus aria-label="Fechar carrinho"><i data-lucide="x" class="h-6 w-6"></i></button>
+      </header>
+
+      <div class="flex-1 overflow-y-auto px-6">
+        <ul id="cart-items" class="divide-y divide-gray-100"></ul>
+        <div id="cart-empty" class="flex h-full flex-col items-center justify-center py-16 text-center">
+          <span class="grid h-20 w-20 place-items-center rounded-full bg-sky-50 text-sky-500"><i data-lucide="paw-print" class="h-9 w-9"></i></span>
+          <p class="mt-5 font-display text-lg font-bold text-brand-dark">Seu carrinho está vazio</p>
+          <p class="mt-1 max-w-xs text-sm text-gray-500">Que tal um mimo para o seu melhor amigo? Temos ofertas de até 40% OFF.</p>
+          <a href="#ofertas" data-close-drawer class="btn-cta mt-6 h-12">Ver ofertas</a>
+        </div>
+      </div>
+
+      <footer id="cart-footer" class="hidden space-y-3 border-t border-gray-100 px-6 py-5">
+        <div class="flex items-center justify-between text-sm"><span>Subtotal</span><strong id="cart-subtotal" class="font-semibold text-brand-dark">R$ 0,00</strong></div>
+        <div class="flex items-center justify-between text-sm"><span>Frete</span><span class="font-semibold text-emerald-600">Grátis na 1ª compra</span></div>
+        <a href="#checkout" class="btn-cta h-14 w-full text-base">Finalizar compra <i data-lucide="arrow-right" class="h-5 w-5"></i></a>
+        <p class="flex items-center justify-center gap-1.5 text-xs text-gray-500"><i data-lucide="lock" class="h-3.5 w-3.5"></i>Pagamento 100% seguro · Pix, cartão ou boleto</p>
+      </footer>
+    </aside>
+  </div>
+
+  <!-- ============ TOAST ============ -->
+  <div id="toast" role="status" aria-live="polite" class="pointer-events-none fixed inset-x-4 bottom-4 z-[60] mx-auto flex max-w-sm translate-y-4 items-center gap-3 rounded-2xl bg-brand-dark px-4 py-3 text-sm text-white opacity-0 shadow-lift transition-all duration-300 sm:inset-x-auto sm:bottom-6 sm:right-6">
+    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-300"><i data-lucide="check" class="h-4 w-4"></i></span>
+    <span id="toast-text" class="flex-1">Adicionado ao carrinho</span>
+    <button type="button" data-open-drawer="cart-drawer" class="font-semibold text-sky-300 hover:text-white">Ver</button>
+  </div>
+
+  <!-- ============ TEMPLATES ============ -->
+  <template id="product-card-template">
+    <li class="w-[72%] shrink-0 snap-start sm:w-[calc((100%_-_1rem)/2)] md:w-[calc((100%_-_2rem)/3)] lg:w-[calc((100%_-_4.5rem)/4)]">
+      <article class="group relative flex h-full flex-col rounded-3xl bg-white p-3 shadow-card ring-1 ring-gray-100 transition-all duration-300 hover:-translate-y-1 hover:shadow-lift">
+        <div class="relative aspect-square overflow-hidden rounded-2xl bg-sky-50">
+          <img data-img alt="" loading="lazy" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+          <div class="absolute left-3 top-3 flex flex-wrap gap-1.5">
+            <span data-discount class="rounded-full bg-cta px-2.5 py-1 text-xs font-bold text-white shadow-cta"></span>
+            <span data-tag class="hidden rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-brand backdrop-blur"></span>
+          </div>
+          <button type="button" data-fav aria-pressed="false" class="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-gray-500 backdrop-blur transition-all duration-300 hover:scale-105 hover:text-rose-500 aria-pressed:text-rose-500 [&[aria-pressed=true]_svg]:fill-rose-500">
+            <i data-lucide="heart" class="h-[18px] w-[18px]"></i>
+          </button>
+          <!-- Botão discreto que se expande no hover do card -->
+          <button type="button" data-add class="absolute bottom-3 right-3 inline-flex h-11 items-center rounded-full bg-white/95 px-3 text-brand shadow-soft ring-1 ring-black/5 backdrop-blur transition-all duration-300 hover:scale-105 group-hover:bg-cta group-hover:px-4 group-hover:text-white focus-visible:bg-cta focus-visible:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-200 data-[added=true]:bg-emerald-500 data-[added=true]:text-white">
+            <span data-icon-add><i data-lucide="plus" class="h-5 w-5"></i></span>
+            <span data-icon-done class="hidden"><i data-lucide="check" class="h-5 w-5"></i></span>
+            <span data-add-label class="max-w-0 overflow-hidden whitespace-nowrap text-sm font-semibold transition-all duration-300 group-hover:ml-2 group-hover:max-w-[12rem] group-focus-within:ml-2 group-focus-within:max-w-[12rem]">Adicionar ao carrinho</span>
+          </button>
+        </div>
+
+        <div class="flex flex-1 flex-col px-1 pb-1 pt-4">
+          <p data-category class="text-xs font-semibold uppercase tracking-wide text-sky-700"></p>
+          <h3 data-name class="mt-1 line-clamp-2 min-h-[2.75rem] font-display text-[15px] font-bold leading-snug text-brand-dark"></h3>
+          <p class="mt-2 flex items-center gap-1 text-xs text-gray-500">
+            <i data-lucide="star" class="h-3.5 w-3.5 fill-amber-400 text-amber-400"></i>
+            <span data-rating class="font-semibold text-gray-700"></span>
+            <span data-reviews></span>
+          </p>
+          <div class="mt-auto pt-3">
+            <p class="text-xs text-gray-500"><span class="sr-only">Preço anterior: </span><s data-old></s></p>
+            <p><span class="sr-only">Preço atual: </span><strong data-price class="font-display text-xl font-extrabold text-brand-dark"></strong></p>
+            <p data-installments class="text-xs text-gray-500"></p>
+          </div>
+        </div>
+      </article>
+    </li>
+  </template>
+
+  <template id="cart-item-template">
+    <li class="flex gap-4 py-4">
+      <img data-img alt="" class="h-20 w-20 shrink-0 rounded-2xl object-cover" />
+      <div class="flex min-w-0 flex-1 flex-col">
+        <p data-name class="line-clamp-2 text-sm font-semibold leading-snug text-brand-dark"></p>
+        <p data-price class="mt-1 text-sm font-bold text-brand"></p>
+        <div class="mt-auto flex items-center justify-between pt-2">
+          <div class="flex items-center rounded-full ring-1 ring-gray-200">
+            <button type="button" data-dec class="grid h-8 w-8 place-items-center rounded-full text-gray-500 transition-all duration-300 hover:scale-105 hover:text-brand" aria-label="Diminuir quantidade"><i data-lucide="minus" class="h-4 w-4"></i></button>
+            <span data-qty class="w-6 text-center text-sm font-semibold tabular-nums text-brand-dark"></span>
+            <button type="button" data-inc class="grid h-8 w-8 place-items-center rounded-full text-gray-500 transition-all duration-300 hover:scale-105 hover:text-brand" aria-label="Aumentar quantidade"><i data-lucide="plus" class="h-4 w-4"></i></button>
+          </div>
+          <button type="button" data-remove class="grid h-8 w-8 place-items-center rounded-full text-gray-400 transition-all duration-300 hover:scale-105 hover:bg-rose-50 hover:text-rose-500" aria-label="Remover item"><i data-lucide="trash-2" class="h-4 w-4"></i></button>
+        </div>
+      </div>
+    </li>
+  </template>
+
+  <script src="https://unpkg.com/lucide@1.49.0/dist/umd/lucide.min.js"></script>
+  <script>
+    // ---------- Catálogo (substituir pela API da loja) ----------
+    const products = [
+      { id: 'racao-caes-15kg', pet: 'caes', category: 'Cães · Ração', name: 'Ração Premium Cães Adultos Frango & Arroz 15kg', price: 219.9, old: 279.9, rating: 4.9, reviews: 2184, tag: 'Mais vendido', photo: '1764249453850-faace6e57444', alt: 'Grãos de ração seca para cães em close' },
+      { id: 'racao-gatos-10kg', pet: 'gatos', category: 'Gatos · Ração', name: 'Ração Gatos Castrados Salmão 10,1kg', price: 189.9, old: 229.9, rating: 4.8, reviews: 1532, photo: '1596854331442-3cf47265cefb', alt: 'Gato laranja comendo ração em um pote' },
+      { id: 'ossinho-500g', pet: 'caes', category: 'Cães · Petiscos', name: 'Biscoito Ossinho Natural Sabor Carne 500g', price: 24.9, old: 32.9, rating: 4.8, reviews: 956, photo: '1568640347023-a616a30bc3bd', alt: 'Biscoitos em formato de osso sobre fundo rosa' },
+      { id: 'arranhador-torre', pet: 'gatos', category: 'Gatos · Acessórios', name: 'Arranhador Torre com Toca e Sisal Natural', price: 149.9, old: 199.9, rating: 4.9, reviews: 687, tag: 'Novidade', photo: '1636543459735-7c6dec3b027e', alt: 'Gato dentro da toca de um arranhador com estampa de patinhas' },
+      { id: 'cama-nuvem-m', pet: 'todos', category: 'Cães e Gatos · Conforto', name: 'Cama Nuvem Antiestresse Lavável — Tam. M', price: 159.9, old: 219.9, rating: 4.9, reviews: 1307, tag: 'Top avaliado', photo: '1541587631252-1690b345feca', crop: 'right', alt: 'Cachorro dormindo tranquilo sobre uma cama macia' },
+      { id: 'ratinho-catnip', pet: 'gatos', category: 'Gatos · Brinquedos', name: 'Ratinho de Pelúcia com Catnip Orgânico', price: 19.9, old: 29.9, rating: 4.7, reviews: 612, photo: '1573583183199-5b451615c959', alt: 'Gato branco segurando um ratinho de brinquedo na boca' },
+      { id: 'kit-pelucias', pet: 'caes', category: 'Cães · Brinquedos', name: 'Kit 3 Pelúcias Mordedoras Resistentes', price: 49.9, old: 69.9, rating: 4.8, reviews: 431, photo: '1751110750385-03a586815aec', alt: 'Três cachorrinhos de pelúcia lado a lado' },
+      { id: 'guia-coleira', pet: 'caes', category: 'Cães · Passeio', name: 'Kit Guia + Coleira Refletiva Ajustável', price: 59.9, old: 79.9, rating: 4.7, reviews: 388, photo: '1751292780915-b718a45b2d50', crop: 'top', alt: 'Beagle usando coleira e guia vermelhas' },
+      { id: 'moletom-pet', pet: 'caes', category: 'Cães · Roupinhas', name: 'Moletom Pet Conforto com Capuz', price: 69.9, old: 89.9, rating: 4.8, reviews: 274, photo: '1583337130417-3346a1be7dee', crop: 'bottom', alt: 'Buldogue francês vestindo moletom amarelo' },
+    ];
+
+    const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const NUM = new Intl.NumberFormat('pt-BR');
+    const photoUrl = (p, size) => `https://images.unsplash.com/photo-${p.photo}?auto=format&fit=crop&w=${size}&h=${size}&q=80${p.crop ? `&crop=${p.crop}` : ''}`;
+    const byId = Object.fromEntries(products.map(p => [p.id, p]));
+    const $ = (sel, root = document) => root.querySelector(sel);
+    const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+    const renderIcons = () => lucide.createIcons({ attrs: { 'stroke-width': 1.9 } });
+    const normalize = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+    function installments(price) {
+      const n = price >= 150 ? 6 : price >= 60 ? 3 : 1;
+      return n > 1 ? `ou ${n}x de ${BRL.format(price / n)} sem juros` : `5% OFF no Pix: ${BRL.format(price * 0.95)}`;
+    }
+
+    // ---------- Carrossel de produtos ----------
+    const track = $('#product-track');
+    const cardTpl = $('#product-card-template');
+    let currentFilter = 'todos';
+
+    function renderProducts(list) {
+      if (!list.length) {
+        track.innerHTML = '<li class="w-full py-16 text-center text-gray-500">Nenhum produto encontrado. Tente outro termo.</li>';
+        updateCarousel();
+        return;
+      }
+      track.replaceChildren(...list.map(p => {
+        const node = cardTpl.content.firstElementChild.cloneNode(true);
+        const img = $('[data-img]', node);
+        img.src = photoUrl(p, 600);
+        img.alt = p.alt;
+        $('[data-discount]', node).textContent = `-${Math.round((1 - p.price / p.old) * 100)}%`;
+        if (p.tag) Object.assign($('[data-tag]', node), { textContent: p.tag, className: $('[data-tag]', node).className.replace('hidden', '') });
+        $('[data-category]', node).textContent = p.category;
+        $('[data-name]', node).textContent = p.name;
+        $('[data-rating]', node).textContent = p.rating.toFixed(1).replace('.', ',');
+        $('[data-reviews]', node).textContent = `(${NUM.format(p.reviews)})`;
+        $('[data-old]', node).textContent = BRL.format(p.old);
+        $('[data-price]', node).textContent = BRL.format(p.price);
+        $('[data-installments]', node).textContent = installments(p.price);
+        $('[data-add]', node).dataset.id = p.id;
+        $('[data-add]', node).setAttribute('aria-label', `Adicionar ${p.name} ao carrinho`);
+        $('[data-fav]', node).setAttribute('aria-label', `Favoritar ${p.name}`);
+        return node;
+      }));
+      renderIcons();
+      track.scrollTo({ left: 0 });
+      updateCarousel();
+    }
+
+    function applyFilter(filter) {
+      currentFilter = filter;
+      $$('[data-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filter === filter)));
+      renderProducts(products.filter(p => filter === 'todos' || p.pet === filter || p.pet === 'todos'));
+    }
+
+    const prevBtn = $('#carousel-prev');
+    const nextBtn = $('#carousel-next');
+    const progress = $('#carousel-progress');
+    function updateCarousel() {
+      const { scrollLeft, scrollWidth, clientWidth } = track;
+      const ratio = Math.min(1, clientWidth / scrollWidth);
+      progress.style.width = `${ratio * 100}%`;
+      progress.style.transform = `translateX(${(scrollLeft / clientWidth) * 100}%)`;
+      prevBtn.disabled = scrollLeft <= 4;
+      nextBtn.disabled = scrollLeft + clientWidth >= scrollWidth - 4;
+    }
+    prevBtn.addEventListener('click', () => track.scrollBy({ left: -track.clientWidth * 0.9, behavior: 'smooth' }));
+    nextBtn.addEventListener('click', () => track.scrollBy({ left: track.clientWidth * 0.9, behavior: 'smooth' }));
+    track.addEventListener('scroll', updateCarousel, { passive: true });
+    window.addEventListener('resize', updateCarousel);
+
+    $$('[data-filter]').forEach(b => b.addEventListener('click', () => applyFilter(b.dataset.filter)));
+    $$('[data-filter-link]').forEach(a => a.addEventListener('click', () => applyFilter(a.dataset.filterLink)));
+
+    // ---------- Carrinho ----------
+    const CART_KEY = 'tudoprapet:cart';
+    let cart = {};
+    try { cart = JSON.parse(localStorage.getItem(CART_KEY)) || {}; } catch { cart = {}; }
+    cart = Object.fromEntries(Object.entries(cart).filter(([id, qty]) => byId[id] && qty > 0));
+
+    const itemTpl = $('#cart-item-template');
+    const badge = $('#cart-badge');
+
+    function saveCart() { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch { /* armazenamento indisponível */ } }
+
+    function setQty(id, qty) {
+      if (qty > 0) cart[id] = qty; else delete cart[id];
+      saveCart();
+      renderCart();
+    }
+
+    function renderCart({ bump = false } = {}) {
+      const entries = Object.entries(cart);
+      const count = entries.reduce((sum, [, qty]) => sum + qty, 0);
+      const subtotal = entries.reduce((sum, [id, qty]) => sum + byId[id].price * qty, 0);
+
+      badge.textContent = count > 99 ? '99+' : count;
+      badge.classList.toggle('hidden', count === 0);
+      badge.classList.toggle('flex', count > 0);
+      $('#cart-sr').textContent = count ? `${count} ${count === 1 ? 'item' : 'itens'} no carrinho` : 'Carrinho vazio';
+      if (bump) { badge.classList.remove('animate-bump'); void badge.offsetWidth; badge.classList.add('animate-bump'); }
+
+      $('#cart-title-count').textContent = count ? `(${count} ${count === 1 ? 'item' : 'itens'})` : '';
+      $('#cart-empty').classList.toggle('hidden', count > 0);
+      $('#cart-footer').classList.toggle('hidden', count === 0);
+      $('#cart-subtotal').textContent = BRL.format(subtotal);
+
+      $('#cart-items').replaceChildren(...entries.map(([id, qty]) => {
+        const p = byId[id];
+        const node = itemTpl.content.firstElementChild.cloneNode(true);
+        Object.assign($('[data-img]', node), { src: photoUrl(p, 160), alt: p.alt });
+        $('[data-name]', node).textContent = p.name;
+        $('[data-price]', node).textContent = BRL.format(p.price * qty);
+        $('[data-qty]', node).textContent = qty;
+        $('[data-dec]', node).addEventListener('click', () => setQty(id, qty - 1));
+        $('[data-inc]', node).addEventListener('click', () => setQty(id, qty + 1));
+        $('[data-remove]', node).addEventListener('click', () => setQty(id, 0));
+        return node;
+      }));
+      renderIcons();
+    }
+
+    let toastTimer;
+    function showToast(text) {
+      const toast = $('#toast');
+      $('#toast-text').textContent = text;
+      toast.classList.remove('opacity-0', 'translate-y-4', 'pointer-events-none');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none'), 2800);
+    }
+
+    track.addEventListener('click', e => {
+      const addBtn = e.target.closest('[data-add]');
+      if (addBtn) {
+        const p = byId[addBtn.dataset.id];
+        cart[p.id] = (cart[p.id] || 0) + 1;
+        saveCart();
+        renderCart({ bump: true });
+        showToast(`${p.name.split(' ').slice(0, 4).join(' ')}… adicionado!`);
+
+        addBtn.dataset.added = 'true';
+        $('[data-icon-add]', addBtn).classList.add('hidden');
+        $('[data-icon-done]', addBtn).classList.remove('hidden');
+        $('[data-add-label]', addBtn).textContent = 'Adicionado!';
+        clearTimeout(addBtn._t);
+        addBtn._t = setTimeout(() => {
+          addBtn.dataset.added = 'false';
+          $('[data-icon-add]', addBtn).classList.remove('hidden');
+          $('[data-icon-done]', addBtn).classList.add('hidden');
+          $('[data-add-label]', addBtn).textContent = 'Adicionar ao carrinho';
+        }, 1600);
+        return;
+      }
+      const favBtn = e.target.closest('[data-fav]');
+      if (favBtn) favBtn.setAttribute('aria-pressed', String(favBtn.getAttribute('aria-pressed') !== 'true'));
+    });
+
+    // ---------- Drawers (menu mobile e carrinho) ----------
+    let lastFocus = null;
+    function openDrawer(el) {
+      lastFocus = document.activeElement;
+      el.classList.remove('hidden');
+      document.documentElement.classList.add('overflow-hidden');
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.dataset.open = 'true'; }));
+      $('[data-autofocus]', el)?.focus();
+    }
+    function closeDrawer(el) {
+      if (el.dataset.open !== 'true') return;
+      el.dataset.open = 'false';
+      document.documentElement.classList.remove('overflow-hidden');
+      setTimeout(() => el.classList.add('hidden'), 300);
+      lastFocus?.focus?.();
+    }
+    document.addEventListener('click', e => {
+      const opener = e.target.closest('[data-open-drawer]');
+      if (opener) { openDrawer(document.getElementById(opener.dataset.openDrawer)); return; }
+      const closer = e.target.closest('[data-close-drawer]');
+      if (closer) closeDrawer(closer.closest('[data-open]'));
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') $$('[data-open="true"]').forEach(closeDrawer);
+    });
+
+    // ---------- Busca ----------
+    const searchBar = $('#search-bar');
+    $('#search-toggle').addEventListener('click', e => {
+      const open = searchBar.classList.toggle('lg:hidden') === false;
+      e.currentTarget.setAttribute('aria-expanded', String(open));
+      if (open) $('#search-input').focus();
+    });
+    $('#search-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const q = normalize($('#search-input').value.trim());
+      $$('[data-filter]').forEach(b => b.setAttribute('aria-pressed', String(!q && b.dataset.filter === 'todos')));
+      renderProducts(q ? products.filter(p => normalize(`${p.name} ${p.category}`).includes(q)) : products);
+      $('#ofertas').scrollIntoView({ behavior: 'smooth' });
+    });
+
+    // ---------- Newsletter ----------
+    $('#newsletter-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const input = $('#newsletter-email');
+      const feedback = $('#newsletter-feedback');
+      if (!input.checkValidity()) {
+        feedback.textContent = 'Digite um e-mail válido para receber o cupom.';
+        feedback.className = 'mt-3 min-h-[1.25rem] text-sm font-medium text-rose-600';
+        input.focus();
+        return;
+      }
+      feedback.innerHTML = 'Prontinho! Seu cupom <strong class="text-brand-dark">BEMVINDO10</strong> foi enviado para o seu e-mail.';
+      feedback.className = 'mt-3 min-h-[1.25rem] text-sm font-medium text-emerald-700';
+      e.target.reset();
+    });
+
+    // ---------- Contagem regressiva das ofertas (até meia-noite) ----------
+    function tick() {
+      const now = new Date();
+      const end = new Date(now); end.setHours(24, 0, 0, 0);
+      const s = Math.max(0, Math.floor((end - now) / 1000));
+      const pad = n => String(n).padStart(2, '0');
+      $('#countdown').textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+    }
+    tick(); setInterval(tick, 1000);
+
+    // ---------- Header com sombra ao rolar ----------
+    const header = $('#site-header');
+    const onScroll = () => { header.dataset.scrolled = String(window.scrollY > 8); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    $('#year').textContent = new Date().getFullYear();
+    applyFilter('todos');
+    renderCart();
+    renderIcons();
+  </script>
+</body>
+</html>
