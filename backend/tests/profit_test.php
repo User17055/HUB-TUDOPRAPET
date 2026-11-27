@@ -53,6 +53,20 @@ $two = Profit::compute([
 $byId = array_column($two['sales'], null, 'id');
 check($byId['X']['tax'] === 10.0 && $byId['Y']['tax'] === 4.0 && $byId['X']['company_id'] === 1 && $two['products'][0]['companies'] === [1, 2] && $two['products'][0]['units'] === 2.0);
 
+// Lucro Real: PIS/COFINS (9,25%) se o produto não é monofásico, ICMS (18%) se ele paga ICMS; anúncio sem produto paga os dois.
+// Frete do comprador (60) dividido pelo valor: base de cada item = 100 + 20. A monofásico: 18%; B com ST: 9,25%; C sem produto: 27,25%.
+$line = fn(string $k, ?bool $mono, ?bool $icms) => ['key' => $k, 'code' => $k, 'name' => $k, 'qty' => 1.0, 'value' => 100.0, 'unit_cost' => 40.0]
+    + array_filter(['monofasico' => $mono, 'icms' => $icms], fn($v) => $v !== null);
+$sale = ['id' => 'R', 'tax_rate' => 12.0, 'sold_at' => null, 'customer' => null, 'ref' => 'R', 'channel' => 'Full', 'fee' => 0.0, 'shipping' => 0.0, 'freight' => 60.0, 'pending' => false,
+    'lines' => [$line('A', true, true), $line('B', false, false), $line('C', null, null)]];
+$real = Profit::compute([$sale + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]]], 0.0);
+$byName = array_column($real['products'], null, 'name');
+check($real['sales'][0]['tax'] === 65.4 && $byName['A']['tax'] === 21.6 && $byName['B']['tax'] === 11.1 && $byName['C']['tax'] === 32.7 && $byName['A']['profit'] === 38.4);
+check(Profit::compute([$sale], 0.0)['sales'][0]['tax'] === 43.2);           // Simples: 12% sobre 360, marcações do produto ignoradas
+// As marcações do produto vinculado chegam na linha da venda.
+$l = Profit::mlSales([$orders[0]], $shipments, ['MLB1|' => ['product_id' => '10', 'name' => 'Bravecto 250', 'sku' => 'BRAVEC2501', 'cost' => 111.0, 'monofasico' => true, 'icms' => false, 'units' => 1.0]], [])[0]['lines'][0];
+check($l['monofasico'] === true && $l['icms'] === false);
+
 // DRE: despesas somadas por categoria; resultado = lucro bruto − despesas.
 $d = Profit::dre(['revenue' => 1000.0, 'fee' => 100.0, 'shipping' => 50.0, 'tax' => 60.0, 'cost' => 400.0, 'profit' => 390.0],
     [['category' => 'Aluguel', 'amount' => 200.0], ['category' => 'Embalagem', 'amount' => 30.0], ['category' => 'Aluguel', 'amount' => 50.0]]);

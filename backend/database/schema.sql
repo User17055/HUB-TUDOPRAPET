@@ -263,6 +263,9 @@ CREATE TABLE IF NOT EXISTS hub_products (
   title VARCHAR(255) NOT NULL,
   cost DECIMAL(15,2) NOT NULL DEFAULT 0,
   extra_cost DECIMAL(15,2) NOT NULL DEFAULT 0,
+  -- Só no Lucro Real: monofásico = não paga PIS/COFINS na revenda; icms = 0 quando tem ICMS ST (já recolhido) ou é isento.
+  monofasico TINYINT(1) NOT NULL DEFAULT 0,
+  icms TINYINT(1) NOT NULL DEFAULT 1,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_hub_products_sku (sku)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

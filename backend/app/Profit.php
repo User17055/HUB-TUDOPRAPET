@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * Venda = pacote do ML (carrinho), ou o pedido sozinho. Lucro = produtos − custo (informado em cada anúncio)
  * − tarifa de venda − frete pago pelo vendedor − imposto. O frete pago pelo comprador fica com o ML, mas entra na nota,
- * então entra na base do imposto (Simples Nacional sobre o total da nota).
+ * então entra na base do imposto (Simples: alíquota da empresa; Lucro Real: PIS/COFINS e ICMS conforme o produto).
  */
 final class Profit
 {
@@ -29,7 +29,17 @@ final class Profit
                 $lines[] = $l + ['cost' => $lineCost, 'missing' => $unitCost === null];
             }
             $fee = $sale['fee']; $shipping = $sale['shipping'];
-            $tax = round(($gross + $sale['freight']) * ($sale['tax_rate'] ?? $taxRate) / 100, 2);
+            // Simples: alíquota da empresa. Lucro Real ($real): PIS/COFINS se o produto não é monofásico + ICMS se ele paga ICMS na venda (sem ST).
+            // Anúncio sem produto paga os dois. O frete pago pelo comprador entra na base de cada item na proporção do valor.
+            $rate = $sale['tax_rate'] ?? $taxRate; $real = $sale['lucro_real'] ?? null; $tax = 0.0;
+            foreach ($lines as &$l) {
+                $l['share'] = $gross > 0 ? $l['value'] / $gross : 1 / count($lines);
+                $lineRate = $real === null ? $rate : (($l['monofasico'] ?? false) ? 0.0 : $real['pis_cofins']) + (($l['icms'] ?? true) ? $real['icms'] : 0.0);
+                $l['tax'] = ($l['value'] + $sale['freight'] * $l['share']) * $lineRate / 100;
+                $tax += $l['tax'];
+            }
+            unset($l);
+            $tax = round($tax, 2);
             $profit = $gross - $cost - $fee - $shipping - $tax;
             $rows[] = ['id' => $sale['id'], 'company_id' => $sale['company_id'] ?? null, 'sold_at' => $sale['sold_at'], 'customer' => $sale['customer'], 'channel' => $sale['channel'], 'order_ref' => $sale['ref'],
                 'items' => array_map(static fn($l) => ['name' => $l['name'], 'qty' => $l['qty'], 'item_id' => $l['item_id'] ?? null], $lines),
@@ -38,13 +48,13 @@ final class Profit
                 'missing_cost' => $missing, 'ml_pending' => $sale['pending'], 'tags' => $sale['tags'] ?? []];
             $c = &$channels[$sale['channel']]; $c ??= ['channel' => $sale['channel'], 'orders' => 0, 'revenue' => 0.0, 'profit' => 0.0];
             $c['orders']++; $c['revenue'] += $gross; $c['profit'] += $profit; unset($c);
-            // Tarifa, frete e imposto da venda vão para cada produto na proporção do valor do item.
+            // Tarifa e frete da venda vão para cada produto na proporção do valor do item; o imposto já é do item.
             foreach ($lines as $l) {
-                $share = $gross > 0 ? $l['value'] / $gross : 1 / max(1, count($lines));
+                $share = $l['share'];
                 $p = &$products[$l['key']];
                 $p ??= ['code' => $l['code'], 'name' => $l['name'], 'item_id' => $l['item_id'] ?? null, 'units' => 0.0, 'revenue' => 0.0, 'cost' => 0.0, 'fee' => 0.0, 'shipping' => 0.0, 'tax' => 0.0, 'orders' => 0, 'channels' => [], 'companies' => [], 'missing_cost' => false];
                 $p['units'] += $l['qty']; $p['revenue'] += $l['value']; $p['cost'] += $l['cost'];
-                $p['fee'] += $fee * $share; $p['shipping'] += $shipping * $share; $p['tax'] += $tax * $share;
+                $p['fee'] += $fee * $share; $p['shipping'] += $shipping * $share; $p['tax'] += $l['tax'];
                 $p['orders']++; $p['channels'][$sale['channel']] = true; if (isset($sale['company_id'])) $p['companies'][$sale['company_id']] = true; $p['missing_cost'] = $p['missing_cost'] || $l['missing'];
                 unset($p);
             }
@@ -106,7 +116,8 @@ final class Profit
                     if (!array_key_exists($listing, $links) && ($i['sku'] ?? '') !== '') $product = $bySku[mb_strtolower(trim((string)$i['sku']))] ?? null;
                     $lines[] = ['key' => $product ? 'p:' . $product['product_id'] : 'ml:' . $i['item_id'] . '|' . ($i['variation_id'] ?? ''),
                         'code' => (string)($product['sku'] ?? $i['sku'] ?? ''), 'name' => $product['name'] ?? (string)$i['title'],
-                        'qty' => $qty * $units, 'value' => $qty * (float)$i['unit_price'], 'unit_cost' => $product['cost'] ?? null, 'item_id' => (string)$i['item_id']];
+                        'qty' => $qty * $units, 'value' => $qty * (float)$i['unit_price'], 'unit_cost' => $product['cost'] ?? null,
+                        'monofasico' => $product['monofasico'] ?? false, 'icms' => $product['icms'] ?? true, 'item_id' => (string)$i['item_id']];
                 }
             }
             $shipping = 0.0; $freight = 0.0; $pending = false; $logistic = null;

@@ -151,9 +151,10 @@ final class HubRepository
     /** Produtos das empresas escolhidas (os "das duas" sempre aparecem), com quantos anúncios estão associados. */
     public static function hubProducts(array $companies): array
     {
-        $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,COUNT(l.item_id) listings FROM hub_products p LEFT JOIN ml_listings l ON l.product_id=p.id
-            WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' GROUP BY p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost ORDER BY p.title')->fetchAll();
-        return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost'],'listings'=>(int)$r['listings']],$rows);
+        $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms,COUNT(l.item_id) listings FROM hub_products p LEFT JOIN ml_listings l ON l.product_id=p.id
+            WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' GROUP BY p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms ORDER BY p.title')->fetchAll();
+        return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost'],
+            'monofasico'=>(bool)$r['monofasico'],'icms'=>(bool)$r['icms'],'listings'=>(int)$r['listings']],$rows);
     }
 
     public static function searchHubProducts(string $query, array $companies): array
@@ -163,21 +164,21 @@ final class HubRepository
         return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost']],$s->fetchAll());
     }
 
-    /** Cria (id null) ou altera um produto. Empresa null = das duas. Custo e custo extra são por unidade. */
-    public static function saveHubProduct(?int $id, ?int $company, string $sku, string $title, float $cost, float $extra): int
+    /** Cria (id null) ou altera um produto. Empresa null = das duas. Custo e custo extra são por unidade; monofásico e ICMS valem no Lucro Real. */
+    public static function saveHubProduct(?int $id, ?int $company, string $sku, string $title, float $cost, float $extra, bool $monofasico, bool $icms): int
     {
         $sku=trim($sku);$title=trim($title);
         if($company!==null) self::companyIds((string)$company);
         if($title===''||mb_strlen($title)>255) throw new InvalidArgumentException('Informe o nome do produto.');
         if(mb_strlen($sku)>150) throw new InvalidArgumentException('SKU muito longo.');
         foreach([$cost,$extra] as $v) if(!is_finite($v)||$v<0||$v>1000000) throw new InvalidArgumentException('Custo inválido.');
-        $db=Database::connection();$values=[$company,$sku!==''?$sku:null,$title,round($cost,2),round($extra,2)];
+        $db=Database::connection();$values=[$company,$sku!==''?$sku:null,$title,round($cost,2),round($extra,2),(int)$monofasico,(int)$icms];
         try{
-            if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost) VALUES(?,?,?,?,?)')->execute($values);return (int)$db->lastInsertId();}
+            if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost,monofasico,icms) VALUES(?,?,?,?,?,?,?)')->execute($values);return (int)$db->lastInsertId();}
             $s=$db->prepare('SELECT 1 FROM hub_products WHERE id=?');$s->execute([$id]);if(!$s->fetchColumn()) throw new InvalidArgumentException('Produto não encontrado.');
             if($company!==null){$s=$db->prepare('SELECT COUNT(*) FROM ml_listings WHERE product_id=? AND company_id<>?');$s->execute([$id,$company]);
                 if((int)$s->fetchColumn()>0) throw new InvalidArgumentException('Há anúncios da outra empresa associados a este produto: desassocie antes ou deixe o produto para as duas empresas.');}
-            $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,cost=?,extra_cost=? WHERE id=?')->execute([...$values,$id]);
+            $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,cost=?,extra_cost=?,monofasico=?,icms=? WHERE id=?')->execute([...$values,$id]);
             return $id;
         }catch(PDOException $e){if($e->getCode()==='23000') throw new InvalidArgumentException('Já existe um produto com esse SKU.');throw $e;}
     }
@@ -299,8 +300,8 @@ final class HubRepository
         }
         // Custo do produto associado ao anúncio (custo + custo extra, × unidades por venda no kit); sem associação, o produto com o mesmo SKU da empresa (ou das duas).
         $products=[];$bySku=[];
-        foreach($db->query('SELECT id,company_id,sku,title,cost,extra_cost FROM hub_products')->fetchAll() as $p){
-            $x=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost']];
+        foreach($db->query('SELECT id,company_id,sku,title,cost,extra_cost,monofasico,icms FROM hub_products')->fetchAll() as $p){
+            $x=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
             $products[$x['product_id']]=$x;$sku=mb_strtolower(trim((string)$p['sku']));
             if($sku!=='') foreach($companies as $c) if($p['company_id']===null||(int)$p['company_id']===$c) $bySku[$c][$sku]=$x;
         }
@@ -311,9 +312,10 @@ final class HubRepository
         }
         $sales=[];$taxConfigured=true;
         foreach($companies as $c){
-            $rate=self::setting('tax_rate:'.$c);$taxConfigured=$taxConfigured&&$rate!==null;
+            $tax=self::taxSettings($c);$taxConfigured=$taxConfigured&&!in_array(null,$tax['tax_regime']==='real'?[$tax['pis_cofins'],$tax['icms']]:[$tax['tax_rate']],true);
+            $real=$tax['tax_regime']==='real'?['pis_cofins'=>(float)$tax['pis_cofins'],'icms'=>(float)$tax['icms']]:null;
             $own=array_values(array_filter($orders,static fn($o)=>(int)$o['company_id']===$c));
-            foreach(Profit::mlSales($own,$shipments,$links[$c]??[],$bySku[$c]??[]) as $sale)$sales[]=$sale+['company_id'=>$c,'tax_rate'=>(float)($rate??0)];
+            foreach(Profit::mlSales($own,$shipments,$links[$c]??[],$bySku[$c]??[]) as $sale)$sales[]=$sale+['company_id'=>$c,'tax_rate'=>(float)$tax['tax_rate'],'lucro_real'=>$real];
         }
         $result=Profit::compute($sales,0.0);
         $result['sales']=array_slice($result['sales'],0,3000);
@@ -322,7 +324,8 @@ final class HubRepository
         unset($row);
         foreach($result['products'] as &$row)$row['thumbnail']=$thumbs[(string)($row['item_id']??'')]??null;
         unset($row);
-        return ['from'=>$from,'to'=>$to,'companies'=>$companies,'tax_rate'=>count($companies)===1?(float)(self::setting('tax_rate:'.$companies[0])??0):null,'tax_configured'=>$taxConfigured,
+        $tax=count($companies)===1?self::taxSettings($companies[0]):['tax_regime'=>null,'tax_rate'=>null,'pis_cofins'=>null,'icms'=>null];
+        return ['from'=>$from,'to'=>$to,'companies'=>$companies,'tax_configured'=>$taxConfigured]+$tax+[
             'ml_connected'=>self::anyConnected($companies),'ml_orders_synced_at'=>self::syncedAt('ml_orders_synced_at',$companies)]+$result;
     }
 
@@ -346,6 +349,13 @@ final class HubRepository
     {
         $stmt=Database::connection()->prepare('SELECT setting_value FROM settings WHERE setting_key=?');$stmt->execute([$key]);
         $value=$stmt->fetchColumn();return $value===false?null:(string)$value;
+    }
+
+    /** Imposto da empresa: Simples usa tax_rate sobre a nota; Lucro Real usa PIS + COFINS e ICMS (cada produto diz se paga). null = não informado. */
+    public static function taxSettings(int $company): array
+    {
+        $num=static fn(string $k)=>($v=self::setting($k.':'.$company))===null?null:(float)$v;
+        return ['tax_regime'=>self::setting('tax_regime:'.$company)==='real'?'real':'simples','tax_rate'=>$num('tax_rate'),'pis_cofins'=>$num('tax_pis_cofins'),'icms'=>$num('tax_icms')];
     }
 
     public static function setSetting(string $key, string $value): void

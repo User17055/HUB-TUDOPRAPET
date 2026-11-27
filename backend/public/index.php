@@ -68,7 +68,7 @@ try {
             foreach(['cost','extra_cost'] as $k) if(isset($body[$k])&&$body[$k]!==''&&!is_numeric($body[$k])) Http::json(['error'=>'Custo inválido.'],422);
             $owner=$body['company_id']??null;
             Http::json(['id'=>HubRepository::saveHubProduct(isset($body['id'])&&$body['id']!==''&&$body['id']!==null?(int)$body['id']:null,$owner===null||$owner===''?null:(int)$owner,
-                (string)($body['sku']??''),(string)($body['title']??''),(float)($body['cost']??0),(float)($body['extra_cost']??0))]);
+                (string)($body['sku']??''),(string)($body['title']??''),(float)($body['cost']??0),(float)($body['extra_cost']??0),(bool)($body['monofasico']??false),(bool)($body['icms']??true))]);
         }
         if($path==='/hub-products/delete'&&$method==='POST'){csrf();HubRepository::deleteHubProduct((int)($body['id']??0));Http::json(['ok'=>true]);}
         if($path==='/expenses'&&$method==='POST'){
@@ -79,10 +79,16 @@ try {
         }
         if($path==='/expenses/delete'&&$method==='POST'){csrf();HubRepository::deleteExpense((int)($body['id']??0));Http::json(['ok'=>true]);}
         if($path==='/settings/profit'&&$method==='POST'){
-            csrf();$rate=$body['tax_rate']??null;
+            csrf();
             if(count($companies)!==1) Http::json(['error'=>'Escolha uma empresa para salvar a alíquota.'],422);
-            if(!is_numeric($rate)||(float)$rate<0||(float)$rate>50)Http::json(['error'=>'Informe a alíquota do imposto entre 0% e 50%.'],422);
-            HubRepository::setSetting('tax_rate:'.$companies[0],(string)round((float)$rate,4));Http::json(['tax_rate'=>round((float)$rate,4)]);
+            $regime=$body['tax_regime']??'simples';
+            if(!in_array($regime,['simples','real'],true))Http::json(['error'=>'Regime de imposto inválido.'],422);
+            // campo do corpo => [chave da configuração, nome na mensagem]
+            $fields=$regime==='real'?['pis_cofins'=>['tax_pis_cofins','PIS + COFINS'],'icms'=>['tax_icms','ICMS']]:['tax_rate'=>['tax_rate','imposto']];
+            foreach($fields as $k=>[,$label]){$v=$body[$k]??null;if(!is_numeric($v)||(float)$v<0||(float)$v>50)Http::json(['error'=>"Informe a alíquota de {$label} entre 0% e 50%."],422);}
+            HubRepository::setSetting('tax_regime:'.$companies[0],$regime);
+            foreach($fields as $k=>[$key])HubRepository::setSetting($key.':'.$companies[0],(string)round((float)$body[$k],4));
+            Http::json(HubRepository::taxSettings($companies[0]));
         }
     }catch(InvalidArgumentException $e){Http::json(['error'=>$e->getMessage()],422);}
     if($path==='/sync-cursor'&&$method==='GET') Http::json(['cursor'=>HubRepository::syncCursor()]);

@@ -222,6 +222,7 @@ const countLabel=(n,one,many)=>`${Number(n)} ${Number(n)===1?one:many}`;
 const UNITS = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 
 const PCT = v => `${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+const RATE = v => `${Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`; // alíquota de imposto: 9,25% não pode virar 9,3%
 const signed = v => Number(v) < 0 ? 'negative' : 'positive';
 const PROFIT_SORTS = {
   products: [['profit', 'Maior lucro'], ['revenue', 'Maior faturamento'], ['margin', 'Pior margem'], ['units', 'Mais vendidos']],
@@ -286,14 +287,18 @@ function ProfitPage({ setPage, mode, company, companies }) {
   const dashboard = mode === 'dashboard'; const view = mode === 'sales' ? 'sales' : 'products';
   const [sort, setSort] = useState(dashboard ? 'revenue' : PROFIT_SORTS[view][0][0]);
   const [query, setQuery] = useState(''); const [onlyMissing, setOnlyMissing] = useState(false); const [limit, setLimit] = useState(dashboard ? 15 : 50);
-  const [tax, setTax] = useState(''); const [taxState, setTaxState] = useState('');
-  useEffect(() => { if (data && data.tax_rate !== null) setTax(String(data.tax_rate).replace('.', ',')); }, [data?.tax_rate]);
+  const [rates, setRates] = useState({ tax_rate: '', pis_cofins: '', icms: '' }); const [taxState, setTaxState] = useState(''); const [regime, setRegime] = useState('simples');
+  const shown = v => v === null ? '' : String(v).replace('.', ',');
+  // PIS 1,65% + COFINS 7,6% (não cumulativo) já vem sugerido no Lucro Real.
+  useEffect(() => { if (data?.tax_regime) { setRegime(data.tax_regime); setRates({ tax_rate: shown(data.tax_rate), pis_cofins: data.pis_cofins === null ? '9,25' : shown(data.pis_cofins), icms: shown(data.icms) }); } }, [data?.tax_regime, data?.tax_rate, data?.pis_cofins, data?.icms]);
   useEffect(() => setLimit(dashboard ? 15 : 50), [sort, query, onlyMissing, range.from, range.to]);
   const saveTax = async e => {
     e.preventDefault(); setTaxState('Salvando...');
-    try { await api.saveTaxRate(company, Number(String(tax).replace(',', '.'))); setTaxState(''); res.reload(); }
+    const fields = regime === 'real' ? ['pis_cofins', 'icms'] : ['tax_rate'];
+    try { await api.saveTaxRate(company, { tax_regime: regime, ...Object.fromEntries(fields.map(k => [k, parseMoney(rates[k])])) }); setTaxState(''); res.reload(); }
     catch (err) { setTaxState(err.message); }
   };
+  const rateInput = (k, label) => <label key={k}>{label} <span><input inputMode="decimal" value={rates[k]} onChange={e => { setRates(r => ({ ...r, [k]: e.target.value })); setTaxState(''); }} aria-label={`Alíquota de ${label} em porcentagem`} />%</span></label>;
   const needle = normalizeText(query.trim());
   const byMetric = (a, b) => sort === 'margin' ? a.margin - b.margin : sort === 'recent' ? 0 : b[sort] - a[sort];
   const products = useMemo(() => (data?.products || []).filter(x => (!onlyMissing || x.missing_cost) && (!needle || normalizeText(`${x.name} ${x.code}`).includes(needle))).sort(byMetric), [data, needle, sort, onlyMissing]);
@@ -308,13 +313,18 @@ function ProfitPage({ setPage, mode, company, companies }) {
     ['Custo dos produtos', -t.cost, 'Custo + custo extra dos produtos associados aos anúncios, vezes as unidades vendidas. Anúncio sem produto ou produto sem custo conta como zero.'],
     ['Tarifas do ML', -t.fee, `Tarifa de venda que o Mercado Livre cobra em cada unidade (comissão + custo fixo), somada nas ${countLabel(t.orders, 'venda', 'vendas')} do período.`],
     ['Frete pago no ML', -t.shipping, 'Parte do frete que o Mercado Livre cobra do vendedor (frete grátis, Full, Flex). O frete pago pelo comprador não entra aqui.'],
-    ['Impostos', -t.tax, `${data.tax_rate === null ? 'A alíquota de cada empresa' : PCT(data.tax_rate)} sobre o total da nota (produtos + frete pago pelo comprador). A alíquota é a do campo Imposto sobre a nota, no Dashboard de cada empresa.`],
+    ['Impostos', -t.tax, data.tax_regime === 'real'
+      ? `Lucro Real: ${RATE(data.pis_cofins)} de PIS + COFINS (menos nos produtos monofásicos) + ${RATE(data.icms)} de ICMS (menos nos produtos com ICMS ST ou isentos), sobre o valor de cada item + a parte dele no frete pago pelo comprador. Marque monofásico e ICMS no cadastro de Produtos.`
+      : `${data.tax_regime === null ? 'O imposto de cada empresa' : RATE(data.tax_rate)} sobre o total da nota (produtos + frete pago pelo comprador). O regime (Simples ou Lucro Real) e as alíquotas ficam no Dashboard de cada empresa.`],
   ] : [];
   return <>
     <section className="page-heading"><div><h1><PageIcon name={info.title}/>{info.title}<Info>{info.help}</Info></h1></div><button className="primary" onClick={() => setPage('Produtos')}><Package size={17} /> Produtos e custos</button></section>
     <div className="section-bar products-bar profit-bar">
       <div className="period-picker"><PeriodPicker period={period} />{!data && !res.error && <RefreshCw className="spin period-loading" size={16} />}</div>
-      {dashboard && company !== 'all' && <form className="tax-form" onSubmit={saveTax}><label>Imposto sobre a nota <span><input inputMode="decimal" value={tax} onChange={e => { setTax(e.target.value); setTaxState(''); }} aria-label="Alíquota do imposto em porcentagem" />%</span></label><button className="secondary" disabled={!data || taxState === 'Salvando...'}>Salvar</button>{taxState && <small>{taxState}</small>}</form>}
+      {dashboard && company !== 'all' && <form className="tax-form" onSubmit={saveTax}>
+        <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); setTaxState(''); }}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
+        {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}<Info>No Lucro Real cada produto paga PIS + COFINS, menos se for monofásico, e ICMS, menos se tiver ICMS ST ou for isento. Marque isso no cadastro de Produtos. 9,25% = PIS 1,65% + COFINS 7,6% (não cumulativo).</Info></> : rateInput('tax_rate', 'Imposto sobre a nota')}
+        <button className="secondary" disabled={!data || taxState === 'Salvando...'}>Salvar</button>{taxState && <small>{taxState}</small>}</form>}
     </div>
     {res.error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{res.error}</div>}
     {data && <div className="profit-alerts">
@@ -323,7 +333,7 @@ function ProfitPage({ setPage, mode, company, companies }) {
       {t.ml_pending > 0 && <div className="source-alert"><Clock3 size={16} />{countLabel(t.ml_pending, 'venda ainda sem', 'vendas ainda sem')} o frete consultado: entra na próxima sincronização.</div>}
       {t.missing_cost_products > 0 && <div className="source-alert"><AlertCircle size={16} />{countLabel(t.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o anúncio não está associado a um produto com custo. O custo conta como zero.
         {!dashboard && <button className="link-button" onClick={() => setOnlyMissing(v => !v)}>{onlyMissing ? 'Mostrar todos' : 'Ver quais'}</button>}<button className="link-button" onClick={() => setPage('Anúncios')}>Associar</button></div>}
-      {!data.tax_configured && <div className="source-alert"><AlertCircle size={16} />{company === 'all' ? 'Falta a alíquota do imposto de alguma empresa: escolha a empresa no topo e informe no Dashboard.' : 'Informe a alíquota do imposto (Simples Nacional) no campo Imposto sobre a nota para o lucro descontar os impostos.'}</div>}
+      {!data.tax_configured && <div className="source-alert"><AlertCircle size={16} />{company === 'all' ? 'Falta o imposto de alguma empresa: escolha a empresa no topo e informe o regime e a alíquota no Dashboard.' : 'Escolha o regime (Simples ou Lucro Real) e a alíquota do imposto no Dashboard e clique em Salvar para o lucro descontar os impostos.'}</div>}
     </div>}
     {dashboard && <ProfitAnalytics data={data} range={range} />}
     {mode === 'abc' ? <AbcCards products={data?.products} /> : <section className="summary-strip profit-costs">{(cards.length ? cards : [['Custo dos produtos'], ['Tarifas do ML'], ['Frete pago no ML'], ['Impostos']]).map(([label, value, hint]) =>
@@ -483,10 +493,10 @@ function HubProductsPage({ company, companies }) {
       {editing === 'new' && <div className="product-form-new"><ProductForm onDone={done} company={company} companies={companies} /></div>}
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando produtos...</div>
       : <div className="table-wrap"><table className="products-table hub-products-table">
-        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>CUSTO</th><th>CUSTO EXTRA</th><th>ANÚNCIOS</th><th></th></tr></thead>
+        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>CUSTO</th><th>CUSTO EXTRA</th><th>IMPOSTO</th><th>ANÚNCIOS</th><th></th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => editing === x.id
-          ? <tr key={x.id} className="link-editor-row"><td colSpan={7}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
-          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong></td><td className="num">{x.cost > 0 ? BRL.format(x.cost) : <span className="flag">sem custo</span>}</td><td className="num">{x.extra_cost > 0 ? BRL.format(x.extra_cost) : '—'}</td><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
+          ? <tr key={x.id} className="link-editor-row"><td colSpan={8}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
+          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong></td><td className="num">{x.cost > 0 ? BRL.format(x.cost) : <span className="flag">sem custo</span>}</td><td className="num">{x.extra_cost > 0 ? BRL.format(x.extra_cost) : '—'}</td><td>{x.monofasico ? 'Monofásico' : 'PIS/COFINS'} · {x.icms ? 'ICMS' : 'sem ICMS'}</td><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
       </table>
       {data && items.length === 0 && <div className="empty-row">{needle || filter !== 'all' ? 'Nenhum produto com esse filtro.' : 'Nenhum produto cadastrado.'}</div>}
       {items.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, items.length - limit)} de {items.length - limit} <ChevronDown size={17} /></button>}
@@ -498,15 +508,16 @@ function HubProductsPage({ company, companies }) {
 function ProductForm({ product, onDone, company, companies }) {
   const money = v => v ? Number(v).toFixed(2).replace('.', ',') : '';
   const [form, setForm] = useState({ sku: product?.sku || '', title: product?.title || '', cost: money(product?.cost), extra: money(product?.extra_cost),
+    monofasico: !!product?.monofasico, icms: product ? product.icms : true,
     owner: product ? (product.company_id === null ? '' : String(product.company_id)) : (company === 'all' ? '' : company) });
   const [state, setState] = useState(''); const [confirm, setConfirm] = useState(false);
-  const set = k => e => { setForm(f => ({ ...f, [k]: e.target.value })); setState(''); };
+  const set = k => e => { setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })); setState(''); };
   const save = async e => {
     e.preventDefault();
     const cost = parseMoney(form.cost) ?? 0, extra = parseMoney(form.extra) ?? 0;
     if (!(cost >= 0) || !(extra >= 0)) { setState('Custo inválido'); return; }
     setState('Salvando...');
-    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra }); api.expireCashFlow(); onDone(true); }
+    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra, monofasico: form.monofasico, icms: form.icms }); api.expireCashFlow(); onDone(true); }
     catch (err) { setState(err.message); }
   };
   const remove = async () => {
@@ -520,6 +531,9 @@ function ProductForm({ product, onDone, company, companies }) {
     <label className="grow">Produto<input value={form.title} onChange={set('title')} required maxLength={255} autoFocus /></label>
     <label>Custo (R$)<input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="0,00" /></label>
     <label>Custo extra (R$)<input inputMode="decimal" value={form.extra} onChange={set('extra')} placeholder="0,00" /></label>
+    <label className="check"><input type="checkbox" checked={form.monofasico} onChange={set('monofasico')} aria-describedby="tax-hint" />Monofásico (não paga PIS/COFINS)</label>
+    <label className="check"><input type="checkbox" checked={form.icms} onChange={set('icms')} aria-describedby="tax-hint" />Paga ICMS na venda</label>
+    <small id="tax-hint" className="product-form-hint">Só vale para empresa no Lucro Real (no Simples o imposto é a alíquota fixa). Monofásico: o PIS/COFINS já foi pago na indústria, a revenda não paga. Desmarque o ICMS se o produto tem ICMS ST (já recolhido antes) ou é isento.</small>
     <div className="link-actions">
       <button className="primary" disabled={state === 'Salvando...'}>Salvar</button><button type="button" className="secondary" onClick={() => onDone(false)}>Cancelar</button>
       {product && <button type="button" className="secondary danger" onClick={remove}>{confirm ? `Confirmar exclusão${product.listings ? ` (${countLabel(product.listings, 'anúncio fica', 'anúncios ficam')} sem produto)` : ''}` : 'Excluir'}</button>}
