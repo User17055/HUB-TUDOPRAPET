@@ -723,7 +723,7 @@ function ExpenseForm({ month, onSaved, company, companies }) {
 
 // Imposto de cada empresa: Simples (alíquota fixa sobre a nota) ou Lucro Real (PIS + COFINS e ICMS, conforme cada produto).
 const NO_TAX = { tax_regime: 'simples', tax_rate: null, pis_cofins: null, icms: null };
-function TaxForm({ company, tax, onSaved }) {
+function TaxForm({ company, tax, onSaved, onRegime }) {
   const shown = v => v === null ? '' : String(v).replace('.', ',');
   const [regime, setRegime] = useState(tax.tax_regime);
   // PIS 1,65% + COFINS 7,6% (não cumulativo) já vem sugerido no Lucro Real.
@@ -736,31 +736,27 @@ function TaxForm({ company, tax, onSaved }) {
     catch (err) { setState(err.message); }
   };
   const rateInput = (k, label) => <label key={k}>{label} <span><input inputMode="decimal" value={rates[k]} onChange={e => { setRates(r => ({ ...r, [k]: e.target.value })); setState(''); }} aria-label={`${label} da ${company.name}, em porcentagem`} />%</span></label>;
-  return <form className="tax-form tax-company" onSubmit={save}>
-    <span className="tax-company-name"><CompanySymbol company={company} />{company.name}</span>
-    <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); setState(''); }} aria-label={`Regime de imposto da ${company.name}`}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
+  return <form className="tax-form" onSubmit={save}>
+    <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); onRegime(e.target.value); setState(''); }} aria-label={`Regime de imposto da ${company.name}`}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
     {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}</> : rateInput('tax_rate', 'Imposto sobre a nota')}
     <button className="secondary" disabled={state === 'Salvando...'}>Salvar</button>{state && <small>{state}</small>}
   </form>;
 }
 
-// Imposto de cada produto no Lucro Real: monofásico (a revenda não paga PIS/COFINS) e se paga ICMS na venda (sem ICMS = ICMS ST ou isento).
-function ProductTaxList({ companies, realIds }) {
+// Imposto de cada produto da empresa (os dela e os "das duas") no Lucro Real: monofásico (a revenda não paga PIS/COFINS) e se paga ICMS (sem = ICMS ST ou isento).
+function ProductTaxList({ companies, companyId }) {
   const [items, setItems] = useState(null); const [error, setError] = useState(''); const [query, setQuery] = useState(''); const [limit, setLimit] = useState(50);
-  useEffect(() => { api.hubProducts('all').then(d => setItems(d.items)).catch(e => setError(e.message)); }, []);
+  useEffect(() => { api.hubProducts(String(companyId)).then(d => setItems(d.items)).catch(e => setError(e.message)); }, []);
   useEffect(() => setLimit(50), [query]);
   const needle = normalizeText(query.trim());
-  // Produto de empresa no Simples não usa estas marcações; o "das duas" aparece quando alguma empresa está no Lucro Real.
-  const list = (items || []).filter(p => (p.company_id === null ? realIds.length > 0 : realIds.includes(p.company_id)) && (!needle || normalizeText(`${p.title} ${p.sku}`).includes(needle)));
+  const list = (items || []).filter(p => !needle || normalizeText(`${p.title} ${p.sku}`).includes(needle));
   const toggle = async (p, field) => {
     const next = { ...p, [field]: !p[field] }; setError('');
     setItems(all => all.map(x => x.id === p.id ? next : x));
     try { await api.saveHubProduct({ id: p.id, company_id: p.company_id, sku: p.sku || '', title: p.title, cost: p.cost, extra_cost: p.extra_cost, monofasico: next.monofasico, icms: next.icms }); api.expireCashFlow(); }
     catch (e) { setItems(all => all.map(x => x.id === p.id ? p : x)); setError(`${p.title}: ${e.message}`); }
   };
-  return <section className="panel products-panel tax-products">
-    <div className="panel-head"><div><h2>Imposto de cada produto<Info>Só para empresa no Lucro Real. Monofásico: o PIS/COFINS já foi pago na indústria e a revenda não paga. Paga ICMS: desmarque quando o produto tem ICMS ST (já recolhido antes) ou é isento. Num kit, cada produto do anúncio paga o seu imposto sobre a parte dele no valor da venda.</Info></h2><p>Marque e a mudança já vale para o lucro.</p></div></div>
-    {!realIds.length ? <div className="empty-row">Nenhuma empresa está no Lucro Real: no Simples o imposto é a alíquota fixa da empresa, acima.</div> : <>
+  return <div className="tax-products">
       <div className="day-toolbar"><label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar produto ou SKU..." /></label></div>
       {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
       {!items && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando produtos...</div>
@@ -770,18 +766,25 @@ function ProductTaxList({ companies, realIds }) {
           <td><label className="tax-check"><input type="checkbox" checked={p.monofasico} onChange={() => toggle(p, 'monofasico')} aria-label={`${p.title}: monofásico, não paga PIS/COFINS`} />{p.monofasico ? 'Sim, sem PIS/COFINS' : 'Não'}</label></td>
           <td><label className="tax-check"><input type="checkbox" checked={p.icms} onChange={() => toggle(p, 'icms')} aria-label={`${p.title}: paga ICMS na venda`} />{p.icms ? 'Sim' : 'Não (ST ou isento)'}</label></td></tr>)}</tbody>
       </table>
-      {items && list.length === 0 && <div className="empty-row">{needle ? 'Nenhum produto com essa busca.' : 'Nenhum produto cadastrado para as empresas no Lucro Real. Cadastre em Produtos.'}</div>}
+      {items && list.length === 0 && <div className="empty-row">{needle ? 'Nenhum produto com essa busca.' : 'Nenhum produto cadastrado para esta empresa. Cadastre em Produtos.'}</div>}
       {list.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, list.length - limit)} de {list.length - limit} <ChevronDown size={17} /></button>}
-      </div>}</>}
-  </section>;
+      </div>}
+  </div>;
 }
+
+// Resumo do imposto no card da empresa.
+const taxSummary = t => t.tax_regime === 'real'
+  ? (t.pis_cofins === null || t.icms === null ? 'Lucro Real · falta alíquota' : `Lucro Real · PIS + COFINS ${RATE(t.pis_cofins)} · ICMS ${RATE(t.icms)}`)
+  : (t.tax_rate === null ? 'Imposto não configurado' : `Simples · ${RATE(t.tax_rate)} sobre a nota`);
 
 function SettingsPage({ live, showToast }) {
   const companies = live?.integrations?.companies || DEMO_COMPANIES;
   const [error, setError] = useState('');
-  const [savedTax, setSavedTax] = useState({});
+  const [savedTax, setSavedTax] = useState({}); const [taxCompanyId, setTaxCompanyId] = useState(null); const [draftRegime, setDraftRegime] = useState({});
   const taxOf = c => savedTax[c.id] || c.tax || NO_TAX;
-  const realIds = companies.filter(c => taxOf(c).tax_regime === 'real').map(c => c.id);
+  // O passo 2 segue o regime escolhido no formulário, mesmo antes de salvar.
+  const regimeOf = c => draftRegime[c.id] ?? taxOf(c).tax_regime;
+  const taxCompany = companies.find(c => c.id === taxCompanyId);
   const params = new URLSearchParams(window.location.search);
   const returned = params.get('integration') === 'mercadolivre';
   const connect = async c => { if (!live) { showToast(); return; } setError(''); try { await api.startMeli(c.id); } catch (err) { setError(err.message); } };
@@ -795,10 +798,18 @@ function SettingsPage({ live, showToast }) {
     <section className="integration-cards">{companies.map(c => <article className="panel integration-card" key={c.id}><CompanySymbol company={c} size="lg" /><div className="grow"><h2>{c.name}</h2><p>Mercado Livre e Mercado Pago</p><span className={c.connected ? 'connected' : 'disconnected'}><i></i>{c.via_concilia ? (c.connected ? 'Conectada pela conexão do robô do CONCILIA' : 'Aguardando a conexão do robô do CONCILIA') : c.connected ? `Conectado${c.ml_user_id ? ` · conta ${c.ml_user_id}` : ''}` : 'Não conectado'}</span></div>
       {c.via_concilia ? <Info align="right">Esta empresa usa a mesma conta do Mercado Livre que o robô do CONCILIA. O Hub aproveita o acesso que o robô mantém renovado (copiado a cada 5 minutos) e nunca renova sozinho, para não derrubar o robô. Por isso não há botão de conectar aqui.</Info>
         : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section>
-    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>Simples: uma alíquota fixa sobre o total da nota (produtos + frete pago pelo comprador). Lucro Real: PIS + COFINS (9,25% = PIS 1,65% + COFINS 7,6%, não cumulativo) e ICMS sobre cada produto, conforme as marcações de cada um logo abaixo. O lucro, a margem, a Curva ABC e o DRE descontam esse imposto.</Info></h2><p>Regime e alíquotas de cada empresa.</p></div></div>
-      {companies.map(c => <TaxForm key={`${c.id}-${c.tax ? 'live' : 'demo'}`} company={c} tax={taxOf(c)} onSaved={(id, tax) => setSavedTax(t => ({ ...t, [id]: tax }))} />)}
-    </section>
-    <ProductTaxList companies={companies} realIds={realIds} /></>;
+    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>Simples: uma alíquota fixa sobre o total da nota (produtos + frete pago pelo comprador). Lucro Real: PIS + COFINS (9,25% = PIS 1,65% + COFINS 7,6%, não cumulativo) e ICMS sobre cada produto, conforme as marcações de cada um. O lucro, a margem, a Curva ABC e o DRE descontam esse imposto.</Info></h2><p>Clique na empresa para escolher o imposto geral e depois o de cada produto.</p></div></div>
+      <div className="tax-companies">{companies.map(c => <button key={c.id} type="button" className={`tax-company-card${taxCompanyId === c.id ? ' active' : ''}`} aria-expanded={taxCompanyId === c.id} onClick={() => setTaxCompanyId(id => id === c.id ? null : c.id)}>
+        <CompanySymbol company={c} /><span className="tax-company-text"><strong>{c.name}</strong><small>{taxSummary(taxOf(c))}</small></span><ChevronDown size={18} /></button>)}</div>
+      {taxCompany && <div className="tax-detail" key={`${taxCompany.id}-${taxCompany.tax ? 'live' : 'demo'}`}>
+        <h3>1. Imposto geral da {taxCompany.name}</h3>
+        <TaxForm company={taxCompany} tax={taxOf(taxCompany)} onSaved={(id, tax) => setSavedTax(t => ({ ...t, [id]: tax }))} onRegime={r => setDraftRegime(d => ({ ...d, [taxCompany.id]: r }))} />
+        <h3>2. Imposto de cada produto<Info>Monofásico: o PIS/COFINS já foi pago na indústria e a revenda não paga. Paga ICMS: desmarque quando o produto tem ICMS ST (já recolhido antes) ou é isento. Num kit, cada produto do anúncio paga o seu imposto sobre a parte dele no valor da venda. Produto "das duas" empresas usa as mesmas marcações nas duas.</Info></h3>
+        {regimeOf(taxCompany) === 'real'
+          ? <><p className="tax-note">Marque e a mudança já vale para o lucro{taxOf(taxCompany).tax_regime !== 'real' ? ' (depois de salvar o Lucro Real acima)' : ''}.</p><ProductTaxList companies={companies} companyId={taxCompany.id} /></>
+          : <p className="tax-note">No Simples o imposto é a alíquota fixa sobre a nota, igual para todos os produtos. Para marcar monofásico e ICMS por produto, escolha Lucro Real acima.</p>}
+      </div>}
+    </section></>;
 }
 
 function Login({ onLogin, onDemo, offline }) {
