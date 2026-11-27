@@ -74,7 +74,7 @@ final class HubRepository
         $robot=(string)Env::get('MELI_RESERVED_COMPANY_ID','');
         return array_map(static function(array $c)use($robot){$t=TokenStore::get('mercadolivre:'.$c['id']);
             return ['id'=>(int)$c['id'],'name'=>$c['name'],'short'=>$c['short'],'color'=>$c['color'],'logo_url'=>$c['logo_url'],'via_concilia'=>(string)$c['id']===$robot,
-                'connected'=>(bool)$t,'ml_user_id'=>$t['external_user_id']??null,'expires_at'=>$t['expires_at']??null];},$rows);
+                'connected'=>(bool)$t,'ml_user_id'=>$t['external_user_id']??null,'expires_at'=>$t['expires_at']??null,'tax'=>self::taxSettings((int)$c['id'])];},$rows);
     }
 
     /** Foto do perfil do ML da empresa (aparece no lugar das iniciais). */
@@ -133,27 +133,65 @@ final class HubRepository
             SET l.product_id=p.id,l.link_source='auto' WHERE l.link_source IS NULL AND l.product_id IS NULL AND l.sku IS NOT NULL AND TRIM(l.sku)<>''");
     }
 
-    /** Anúncio associado na tela a um produto (null desassocia), com as unidades que saem em cada venda (kit). */
-    public static function associateListing(string $itemId, string $variationId, ?int $productId, float $units): void
+    /**
+     * Produtos do anúncio escolhidos na tela, cada um com as unidades que saem em cada venda: um produto, ou vários num kit. Lista vazia desassocia.
+     * O primeiro fica em ml_listings.product_id (como a associação pelo SKU); os demais do kit em ml_listing_components.
+     * @param list<array{product_id:int,units:float}> $parts
+     */
+    public static function associateListing(string $itemId, string $variationId, array $parts): void
     {
-        if(!is_finite($units)||$units<=0||$units>1000) throw new InvalidArgumentException('Informe de 1 a 1000 unidades por venda.');
+        if(count($parts)>20) throw new InvalidArgumentException('Um kit pode ter até 20 produtos.');
         $db=Database::connection();
         $s=$db->prepare('SELECT company_id FROM ml_listings WHERE item_id=? AND variation_id=?');$s->execute([$itemId,$variationId]);
         $listingCompany=$s->fetchColumn();
         if($listingCompany===false) throw new InvalidArgumentException('Anúncio não encontrado.');
-        if($productId!==null){
-            $s=$db->prepare('SELECT company_id FROM hub_products WHERE id=?');$s->execute([$productId]);$productCompany=$s->fetchColumn();
+        $seen=[];
+        foreach($parts as $p){
+            if(!is_finite($p['units'])||$p['units']<=0||$p['units']>1000) throw new InvalidArgumentException('Informe de 1 a 1000 unidades por venda.');
+            if(isset($seen[$p['product_id']])) throw new InvalidArgumentException('O mesmo produto está duas vezes no kit: some as unidades numa linha só.');
+            $seen[$p['product_id']]=true;
+            $s=$db->prepare('SELECT company_id FROM hub_products WHERE id=?');$s->execute([$p['product_id']]);$productCompany=$s->fetchColumn();
             if($productCompany===false) throw new InvalidArgumentException('Produto não encontrado.');
             if($productCompany!==null&&(int)$productCompany!==(int)$listingCompany) throw new InvalidArgumentException('Esse produto é de outra empresa.');
         }
-        $db->prepare("UPDATE ml_listings SET product_id=?,units_per_sale=?,link_source='manual' WHERE item_id=? AND variation_id=?")->execute([$productId,$units,$itemId,$variationId]);
+        $db->beginTransaction();
+        try{
+            $db->prepare("UPDATE ml_listings SET product_id=?,units_per_sale=?,link_source='manual' WHERE item_id=? AND variation_id=?")->execute([$parts[0]['product_id']??null,$parts[0]['units']??1,$itemId,$variationId]);
+            $db->prepare('DELETE FROM ml_listing_components WHERE item_id=? AND variation_id=?')->execute([$itemId,$variationId]);
+            $add=$db->prepare('INSERT INTO ml_listing_components(item_id,variation_id,product_id,units) VALUES(?,?,?,?)');
+            foreach(array_slice($parts,1) as $p)$add->execute([$itemId,$variationId,$p['product_id'],$p['units']]);
+            $db->commit();
+        }catch(Throwable $e){$db->rollBack();throw $e;}
+    }
+
+    /**
+     * Produtos de cada anúncio ("item_id|variation_id" => lista), o principal primeiro e depois os demais do kit, cada um com custo (custo + custo extra),
+     * unidades por venda e as marcações de imposto. Anúncio sem produto não aparece.
+     */
+    private static function listingParts(): array
+    {
+        $db=Database::connection();$products=[];$parts=[];
+        foreach($db->query('SELECT id,sku,title,cost,extra_cost,monofasico,icms FROM hub_products') as $p)
+            $products[(int)$p['id']]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
+        foreach($db->query('SELECT item_id,variation_id,product_id,units_per_sale units,0 kit FROM ml_listings WHERE product_id IS NOT NULL
+            UNION ALL SELECT item_id,variation_id,product_id,units,1 kit FROM ml_listing_components ORDER BY kit,product_id') as $r)
+            if(isset($products[(int)$r['product_id']]))$parts[$r['item_id'].'|'.$r['variation_id']][]=$products[(int)$r['product_id']]+['units'=>(float)$r['units']];
+        return $parts;
+    }
+
+    /** Custo de uma venda do anúncio: soma de custo × unidades dos produtos; null se algum produto está sem custo. */
+    private static function saleCost(array $parts): ?float
+    {
+        foreach($parts as $p) if($p['cost']<=0) return null;
+        return $parts?round(array_sum(array_map(static fn($p)=>$p['cost']*$p['units'],$parts)),2):null;
     }
 
     /** Produtos das empresas escolhidas (os "das duas" sempre aparecem), com quantos anúncios estão associados. */
     public static function hubProducts(array $companies): array
     {
-        $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms,COUNT(l.item_id) listings FROM hub_products p LEFT JOIN ml_listings l ON l.product_id=p.id
-            WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' GROUP BY p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms ORDER BY p.title')->fetchAll();
+        $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms,
+            (SELECT COUNT(*) FROM ml_listings l WHERE l.product_id=p.id)+(SELECT COUNT(*) FROM ml_listing_components k WHERE k.product_id=p.id) listings FROM hub_products p
+            WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' ORDER BY p.title')->fetchAll();
         return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost'],
             'monofasico'=>(bool)$r['monofasico'],'icms'=>(bool)$r['icms'],'listings'=>(int)$r['listings']],$rows);
     }
@@ -177,7 +215,7 @@ final class HubRepository
         try{
             if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost,monofasico,icms) VALUES(?,?,?,?,?,?,?)')->execute($values);return (int)$db->lastInsertId();}
             $s=$db->prepare('SELECT 1 FROM hub_products WHERE id=?');$s->execute([$id]);if(!$s->fetchColumn()) throw new InvalidArgumentException('Produto não encontrado.');
-            if($company!==null){$s=$db->prepare('SELECT COUNT(*) FROM ml_listings WHERE product_id=? AND company_id<>?');$s->execute([$id,$company]);
+            if($company!==null){$s=$db->prepare('SELECT COUNT(*) FROM ml_listings l WHERE l.company_id<>? AND (l.product_id=? OR EXISTS(SELECT 1 FROM ml_listing_components k WHERE k.item_id=l.item_id AND k.variation_id=l.variation_id AND k.product_id=?))');$s->execute([$company,$id,$id]);
                 if((int)$s->fetchColumn()>0) throw new InvalidArgumentException('Há anúncios da outra empresa associados a este produto: desassocie antes ou deixe o produto para as duas empresas.');}
             $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,cost=?,extra_cost=?,monofasico=?,icms=? WHERE id=?')->execute([...$values,$id]);
             return $id;
@@ -198,12 +236,14 @@ final class HubRepository
                 $sold[$k]['units']=($sold[$k]['units']??0)+(float)$i['qty'];$sold[$k]['revenue']=($sold[$k]['revenue']??0)+(float)$i['qty']*(float)$i['unit_price'];
             }
         }
+        $parts=self::listingParts();
         foreach($rows as &$r){
-            $k=$r['item_id'].'|'.$r['variation_id'];$units=(float)$r['units_per_sale'];
-            $unit=$r['product_id']===null?null:(float)$r['product_cost']+(float)$r['product_extra'];
-            $r['company_id']=(int)$r['company_id'];$r['product_id']=$r['product_id']===null?null:(int)$r['product_id'];$r['units_per_sale']=$units;
+            $k=$r['item_id'].'|'.$r['variation_id'];
+            $r['company_id']=(int)$r['company_id'];$r['product_id']=$r['product_id']===null?null:(int)$r['product_id'];$r['units_per_sale']=(float)$r['units_per_sale'];
             $r['price']=$r['price']===null?null:(float)$r['price'];$r['product_cost']=$r['product_cost']===null?null:(float)$r['product_cost'];$r['product_extra']=$r['product_extra']===null?null:(float)$r['product_extra'];
-            $r['sale_cost']=$unit!==null&&$unit>0?round($unit*$units,2):null;
+            // Produtos do anúncio para a tela (mais de um = kit com produtos diferentes) e o custo de cada venda somando todos.
+            $r['components']=array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'name'=>$p['name'],'sku'=>$p['sku'],'cost'=>$p['cost'],'units'=>$p['units']],$parts[$k]??[]);
+            $r['sale_cost']=self::saleCost($parts[$k]??[]);
             $r['sold_30d']=$sold[$k]['units']??0;$r['revenue_30d']=round($sold[$k]['revenue']??0,2);
         }
         unset($r);
@@ -267,13 +307,12 @@ final class HubRepository
     public static function fullInventory(array $companies): array
     {
         // shortcut: usa available_quantity do anúncio Full (estoque do Full) — trocar pela API de inventário do Full se precisar de "em processamento".
-        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.permalink,l.units_per_sale,l.status,p.title product_name,p.cost,p.extra_cost
+        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.permalink,l.status,p.title product_name
             FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE l.logistic_type='fulfillment' AND COALESCE(l.status,'')<>'closed' AND ".self::inCompanies($companies,'l.company_id')." ORDER BY l.available_quantity DESC,l.title")->fetchAll();
-        $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];
+        $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];$parts=self::listingParts();
         foreach($rows as $r){
             $qty=max(0,(int)$r['available_quantity']);$price=$r['price']===null?null:(float)$r['price'];
-            $unit=$r['cost']===null?null:((float)$r['cost']+(float)$r['extra_cost'])*(float)$r['units_per_sale'];
-            if($unit!==null&&$unit<=0)$unit=null;
+            $unit=self::saleCost($parts[$r['item_id'].'|'.$r['variation_id']]??[]);
             $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'product_name'=>$r['product_name'],
                 'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
             $t['listings']++;$t['units']+=$qty;$t['stock_cost']+=$unit===null?0:$qty*$unit;$t['sale_value']+=$price===null?0:$qty*$price;if($unit===null)$t['without_cost']++;
@@ -319,17 +358,17 @@ final class HubRepository
             $q=$db->prepare('SELECT shipment_id,logistic_type,seller_cost,buyer_cost FROM ml_shipments WHERE shipment_id IN ('.implode(',',array_fill(0,count($chunk),'?')).')');$q->execute($chunk);
             foreach($q->fetchAll() as $s)$shipments[(string)$s['shipment_id']]=['logistic_type'=>$s['logistic_type'],'seller_cost'=>$s['seller_cost']===null?null:(float)$s['seller_cost'],'buyer_cost'=>$s['buyer_cost']===null?null:(float)$s['buyer_cost']];
         }
-        // Custo do produto associado ao anúncio (custo + custo extra, × unidades por venda no kit); sem associação, o produto com o mesmo SKU da empresa (ou das duas).
-        $products=[];$bySku=[];
+        // Produtos do anúncio (um, ou vários num kit, custo + custo extra × unidades por venda); sem associação, o produto com o mesmo SKU da empresa (ou das duas).
+        $bySku=[];
         foreach($db->query('SELECT id,company_id,sku,title,cost,extra_cost,monofasico,icms FROM hub_products')->fetchAll() as $p){
-            $x=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
-            $products[$x['product_id']]=$x;$sku=mb_strtolower(trim((string)$p['sku']));
-            if($sku!=='') foreach($companies as $c) if($p['company_id']===null||(int)$p['company_id']===$c) $bySku[$c][$sku]=$x;
+            $sku=mb_strtolower(trim((string)$p['sku']));
+            if($sku!=='') foreach($companies as $c) if($p['company_id']===null||(int)$p['company_id']===$c)
+                $bySku[$c][$sku]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
         }
-        $links=[];
-        foreach($db->query("SELECT company_id,item_id,variation_id,product_id,units_per_sale FROM ml_listings WHERE (product_id IS NOT NULL OR link_source='manual') AND ".self::inCompanies($companies,'company_id'))->fetchAll() as $l){
-            $p=$l['product_id']!==null?($products[(string)$l['product_id']]??null):null;
-            $links[(int)$l['company_id']][$l['item_id'].'|'.$l['variation_id']]=$p?$p+['units'=>(float)$l['units_per_sale']]:null;
+        $links=[];$parts=self::listingParts();
+        foreach($db->query("SELECT company_id,item_id,variation_id FROM ml_listings WHERE (product_id IS NOT NULL OR link_source='manual') AND ".self::inCompanies($companies,'company_id'))->fetchAll() as $l){
+            $k=$l['item_id'].'|'.$l['variation_id'];
+            $links[(int)$l['company_id']][$k]=$parts[$k]??null;
         }
         $sales=[];$taxConfigured=true;
         foreach($companies as $c){
@@ -350,11 +389,13 @@ final class HubRepository
             'ml_connected'=>self::anyConnected($companies),'ml_orders_synced_at'=>self::syncedAt('ml_orders_synced_at',$companies)]+$result;
     }
 
-    /** Apaga o produto; os anúncios associados ficam sem produto (e não voltam a associar sozinhos pelo SKU). */
+    /** Apaga o produto; os anúncios associados ficam sem produto (e não voltam a associar sozinhos pelo SKU). Num kit, sai só ele; se era o principal, o kit é desfeito. */
     public static function deleteHubProduct(int $id): void
     {
         $db=Database::connection();$db->beginTransaction();
         try{
+            $db->prepare('DELETE k FROM ml_listing_components k JOIN ml_listings l ON l.item_id=k.item_id AND l.variation_id=k.variation_id WHERE l.product_id=?')->execute([$id]);
+            $db->prepare('DELETE FROM ml_listing_components WHERE product_id=?')->execute([$id]);
             $db->prepare("UPDATE ml_listings SET product_id=NULL,link_source='manual' WHERE product_id=?")->execute([$id]);
             $db->prepare('DELETE FROM hub_products WHERE id=?')->execute([$id]);
             $db->commit();

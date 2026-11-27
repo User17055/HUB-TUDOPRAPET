@@ -61,8 +61,12 @@ try {
         if($path==='/hub-products'&&$method==='GET') Http::json(['items'=>HubRepository::hubProducts($companies)]);
         if($path==='/hub-products/search'&&$method==='GET') Http::json(['items'=>HubRepository::searchHubProducts(mb_substr((string)($_GET['q']??''),0,100),$companies)]);
         if($path==='/ml/listings/associate'&&$method==='POST'){
-            csrf();$product=$body['product_id']??null;
-            HubRepository::associateListing((string)($body['item_id']??''),(string)($body['variation_id']??''),$product===null||$product===''?null:(int)$product,(float)($body['units']??1));Http::json(['ok'=>true]);
+            csrf();
+            // parts = [{product_id, units}] (kit pode ter vários). Aba aberta com a versão antiga ainda manda product_id + units.
+            $parts=$body['parts']??(($body['product_id']??null)===null||$body['product_id']===''?[]:[['product_id'=>$body['product_id'],'units'=>$body['units']??1]]);
+            if(!is_array($parts)||!array_is_list($parts)) Http::json(['error'=>'Produtos do anúncio inválidos.'],422);
+            foreach($parts as $p) if(!is_array($p)||!is_numeric($p['product_id']??null)||!is_numeric($p['units']??null)) Http::json(['error'=>'Informe o produto e as unidades por venda de cada item do kit.'],422);
+            HubRepository::associateListing((string)($body['item_id']??''),(string)($body['variation_id']??''),array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'units'=>(float)$p['units']],$parts));Http::json(['ok'=>true]);
         }
         if($path==='/hub-products'&&$method==='POST'){
             csrf();

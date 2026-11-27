@@ -358,8 +358,13 @@ header{background:var(--bg);border-bottom:0}
 .product-form label.grow,.expense-form label.grow{flex:1;min-width:220px}
 .product-form input,.expense-form input{height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;color:var(--ink);background:#fff;min-width:110px}
 .product-form input:focus,.expense-form input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
-.product-form .link-actions{width:100%}.product-form-hint{width:100%;font-size:12px;color:var(--muted);margin-top:-6px}
-.product-form label.check{flex-direction:row;align-items:center;gap:8px;height:38px;color:var(--ink)}.product-form label.check input{min-width:0;width:16px;height:16px;accent-color:var(--accent)}.product-form-new{padding:16px 22px;border-bottom:1px solid var(--line);background:#f8fafd}
+.product-form .link-actions{width:100%}
+.tax-settings,.tax-products{margin-top:20px}.tax-settings{padding:20px 22px}.tax-company{padding:14px 0;border-top:1px solid var(--line)}.tax-company:first-of-type{margin-top:12px}
+.tax-company-name{display:flex;align-items:center;gap:10px;font-weight:700;min-width:180px}
+.tax-check{display:flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}.tax-check input{width:16px;height:16px;accent-color:var(--accent)}
+.kit-parts{display:grid;gap:8px}.kit-parts>span{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700}.kit-parts>small{color:var(--muted)}
+.kit-part{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.kit-part b{flex:1;min-width:200px;font-weight:600}.kit-part label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.kit-part input{width:70px;height:34px;border:1px solid var(--line);border-radius:12px;padding:0 8px;text-align:right}.kit-part button{padding:6px 10px;display:grid;place-items:center}.product-form-new{padding:16px 22px;border-bottom:1px solid var(--line);background:#f8fafd}
 .secondary.danger{color:#c24141;border-color:#f3d4d4}
 /* DRE */
 .dre-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}

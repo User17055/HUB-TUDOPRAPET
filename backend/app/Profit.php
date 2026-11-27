@@ -89,10 +89,10 @@ final class Profit
 
     /**
      * Pedidos do ML → vendas para o compute(). Pedidos do mesmo pacote viram uma venda só, porque dividem o mesmo envio (frete contado uma vez).
-     * Custo: o informado no anúncio ($links, × unidades por venda); anúncio fora de $links ainda pode casar pelo SKU em $bySku.
+     * Custo: o dos produtos do anúncio ($links: um produto, ou vários num kit, cada um × unidades por venda); anúncio fora de $links ainda pode casar pelo SKU em $bySku.
      * @param list<array{order_id:string,pack_id:?string,shipment_id:?string,status:?string,sold_at:?string,buyer:?string,items:list<array>}> $orders
      * @param array<string,array{seller_cost:?float,buyer_cost:?float,logistic_type:?string}> $shipments por shipment_id
-     * @param array<string,?array{product_id:string,name:string,sku:?string,cost:float,units:float}> $links por "item_id|variation_id" (null = desvinculado na tela)
+     * @param array<string,?list<array{product_id:string,name:string,sku:?string,cost:float,units:float}>> $links por "item_id|variation_id" (null = desvinculado na tela)
      * @param array<string,array{product_id:string,name:string,sku:?string,cost:float}> $bySku custo por SKU (minúsculo)
      */
     public static function mlSales(array $orders, array $shipments, array $links, array $bySku): array
@@ -110,14 +110,23 @@ final class Profit
                 foreach ($o['items'] as $i) {
                     $qty = (float)$i['qty']; $fee += (float)($i['sale_fee'] ?? 0) * $qty;
                     $listing = $i['item_id'] . '|' . ($i['variation_id'] ?? '');
-                    $product = $links[$listing] ?? null;
-                    $units = $product['units'] ?? 1.0;
+                    $value = $qty * (float)$i['unit_price'];
+                    $parts = $links[$listing] ?? null;
                     // Vínculo desfeito na tela (null) não volta pelo SKU: o SKU era justamente o vínculo errado.
-                    if (!array_key_exists($listing, $links) && ($i['sku'] ?? '') !== '') $product = $bySku[mb_strtolower(trim((string)$i['sku']))] ?? null;
-                    $lines[] = ['key' => $product ? 'p:' . $product['product_id'] : 'ml:' . $i['item_id'] . '|' . ($i['variation_id'] ?? ''),
-                        'code' => (string)($product['sku'] ?? $i['sku'] ?? ''), 'name' => $product['name'] ?? (string)$i['title'],
-                        'qty' => $qty * $units, 'value' => $qty * (float)$i['unit_price'], 'unit_cost' => $product['cost'] ?? null,
-                        'monofasico' => $product['monofasico'] ?? false, 'icms' => $product['icms'] ?? true, 'item_id' => (string)$i['item_id']];
+                    if (!array_key_exists($listing, $links) && ($i['sku'] ?? '') !== '' && ($p = $bySku[mb_strtolower(trim((string)$i['sku']))] ?? null)) $parts = [$p + ['units' => 1.0]];
+                    if (!$parts) {
+                        $lines[] = ['key' => 'ml:' . $listing, 'code' => (string)($i['sku'] ?? ''), 'name' => (string)$i['title'], 'qty' => $qty, 'value' => $value, 'unit_cost' => null, 'item_id' => (string)$i['item_id']];
+                        continue;
+                    }
+                    // Kit com produtos diferentes: cada produto vira uma linha (custo e imposto próprios) e leva a parte do valor
+                    // proporcional ao seu custo no kit; sem custo informado, proporcional às unidades.
+                    $weights = array_map(static fn($p) => $p['cost'] * $p['units'], $parts);
+                    if (array_sum($weights) <= 0) $weights = array_column($parts, 'units');
+                    foreach ($parts as $n => $p) {
+                        $lines[] = ['key' => 'p:' . $p['product_id'], 'code' => (string)($p['sku'] ?? $i['sku'] ?? ''), 'name' => $p['name'],
+                            'qty' => $qty * $p['units'], 'value' => count($parts) === 1 ? $value : $value * $weights[$n] / array_sum($weights), 'unit_cost' => $p['cost'],
+                            'monofasico' => $p['monofasico'] ?? false, 'icms' => $p['icms'] ?? true, 'item_id' => (string)$i['item_id']];
+                    }
                 }
             }
             $shipping = 0.0; $freight = 0.0; $pending = false; $logistic = null;

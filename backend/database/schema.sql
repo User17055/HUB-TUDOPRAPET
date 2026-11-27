@@ -270,6 +270,16 @@ CREATE TABLE IF NOT EXISTS hub_products (
   UNIQUE KEY uq_hub_products_sku (sku)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Kit com produtos diferentes: os outros produtos do anúncio, além do principal (ml_listings.product_id). units = unidades em cada venda.
+CREATE TABLE IF NOT EXISTS ml_listing_components (
+  item_id VARCHAR(40) NOT NULL,
+  variation_id VARCHAR(40) NOT NULL DEFAULT '',
+  product_id INT UNSIGNED NOT NULL,
+  units DECIMAL(10,3) NOT NULL DEFAULT 1,
+  PRIMARY KEY (item_id, variation_id, product_id),
+  INDEX idx_ml_listing_components_product (product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Despesas operacionais lançadas na tela DRE.
 CREATE TABLE IF NOT EXISTS operating_expenses (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

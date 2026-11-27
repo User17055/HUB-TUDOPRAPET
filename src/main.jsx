@@ -261,7 +261,7 @@ function ProfitAnalytics({ data, range }) {
 
 // Dashboard, Vendas e Curva ABC: as três telas leem o mesmo cálculo de lucro do período (/api/profit).
 const PROFIT_PAGES = {
-  dashboard: { title: 'Dashboard', help: 'Resumo das vendas do Mercado Livre no período escolhido: quanto foi vendido, quanto sobra depois das tarifas e do frete do ML, e o lucro depois do custo dos produtos e do imposto. Pedidos cancelados não entram. O imposto usa a alíquota do campo Imposto sobre a nota.' },
+  dashboard: { title: 'Dashboard', help: 'Resumo das vendas do Mercado Livre no período escolhido: quanto foi vendido, quanto sobra depois das tarifas e do frete do ML, e o lucro depois do custo dos produtos e do imposto. Pedidos cancelados não entram. O imposto segue o regime e as alíquotas de cada empresa, em Configurações.' },
   sales: { title: 'Vendas', help: 'Cada venda do Mercado Livre no período, com o que sobrou depois do custo dos produtos, da tarifa de venda, do frete pago pelo vendedor e do imposto. Pedidos do mesmo carrinho viram uma venda só, porque dividem o mesmo frete. Pedidos cancelados não entram.' },
   abc: { title: 'Curva ABC', help: 'Os produtos ordenados pelo faturamento do período. Curva A são os que, somados do maior para o menor, fazem os primeiros 80% do faturamento; B, os próximos 15%; C, os últimos 5%. Mostra onde está o dinheiro e onde focar estoque e anúncio.' },
 };
@@ -287,18 +287,7 @@ function ProfitPage({ setPage, mode, company, companies }) {
   const dashboard = mode === 'dashboard'; const view = mode === 'sales' ? 'sales' : 'products';
   const [sort, setSort] = useState(dashboard ? 'revenue' : PROFIT_SORTS[view][0][0]);
   const [query, setQuery] = useState(''); const [onlyMissing, setOnlyMissing] = useState(false); const [limit, setLimit] = useState(dashboard ? 15 : 50);
-  const [rates, setRates] = useState({ tax_rate: '', pis_cofins: '', icms: '' }); const [taxState, setTaxState] = useState(''); const [regime, setRegime] = useState('simples');
-  const shown = v => v === null ? '' : String(v).replace('.', ',');
-  // PIS 1,65% + COFINS 7,6% (não cumulativo) já vem sugerido no Lucro Real.
-  useEffect(() => { if (data?.tax_regime) { setRegime(data.tax_regime); setRates({ tax_rate: shown(data.tax_rate), pis_cofins: data.pis_cofins === null ? '9,25' : shown(data.pis_cofins), icms: shown(data.icms) }); } }, [data?.tax_regime, data?.tax_rate, data?.pis_cofins, data?.icms]);
   useEffect(() => setLimit(dashboard ? 15 : 50), [sort, query, onlyMissing, range.from, range.to]);
-  const saveTax = async e => {
-    e.preventDefault(); setTaxState('Salvando...');
-    const fields = regime === 'real' ? ['pis_cofins', 'icms'] : ['tax_rate'];
-    try { await api.saveTaxRate(company, { tax_regime: regime, ...Object.fromEntries(fields.map(k => [k, parseMoney(rates[k])])) }); setTaxState(''); res.reload(); }
-    catch (err) { setTaxState(err.message); }
-  };
-  const rateInput = (k, label) => <label key={k}>{label} <span><input inputMode="decimal" value={rates[k]} onChange={e => { setRates(r => ({ ...r, [k]: e.target.value })); setTaxState(''); }} aria-label={`Alíquota de ${label} em porcentagem`} />%</span></label>;
   const needle = normalizeText(query.trim());
   const byMetric = (a, b) => sort === 'margin' ? a.margin - b.margin : sort === 'recent' ? 0 : b[sort] - a[sort];
   const products = useMemo(() => (data?.products || []).filter(x => (!onlyMissing || x.missing_cost) && (!needle || normalizeText(`${x.name} ${x.code}`).includes(needle))).sort(byMetric), [data, needle, sort, onlyMissing]);
@@ -314,17 +303,13 @@ function ProfitPage({ setPage, mode, company, companies }) {
     ['Tarifas do ML', -t.fee, `Tarifa de venda que o Mercado Livre cobra em cada unidade (comissão + custo fixo), somada nas ${countLabel(t.orders, 'venda', 'vendas')} do período.`],
     ['Frete pago no ML', -t.shipping, 'Parte do frete que o Mercado Livre cobra do vendedor (frete grátis, Full, Flex). O frete pago pelo comprador não entra aqui.'],
     ['Impostos', -t.tax, data.tax_regime === 'real'
-      ? `Lucro Real: ${RATE(data.pis_cofins)} de PIS + COFINS (menos nos produtos monofásicos) + ${RATE(data.icms)} de ICMS (menos nos produtos com ICMS ST ou isentos), sobre o valor de cada item + a parte dele no frete pago pelo comprador. Marque monofásico e ICMS no cadastro de Produtos.`
-      : `${data.tax_regime === null ? 'O imposto de cada empresa' : RATE(data.tax_rate)} sobre o total da nota (produtos + frete pago pelo comprador). O regime (Simples ou Lucro Real) e as alíquotas ficam no Dashboard de cada empresa.`],
+      ? `Lucro Real: ${RATE(data.pis_cofins)} de PIS + COFINS (menos nos produtos monofásicos) + ${RATE(data.icms)} de ICMS (menos nos produtos com ICMS ST ou isentos), sobre o valor de cada item + a parte dele no frete pago pelo comprador. Regime, alíquotas e o imposto de cada produto ficam em Configurações.`
+      : `${data.tax_regime === null ? 'O imposto de cada empresa' : RATE(data.tax_rate)} sobre o total da nota (produtos + frete pago pelo comprador). O regime (Simples ou Lucro Real) e as alíquotas ficam em Configurações.`],
   ] : [];
   return <>
     <section className="page-heading"><div><h1><PageIcon name={info.title}/>{info.title}<Info>{info.help}</Info></h1></div><button className="primary" onClick={() => setPage('Produtos')}><Package size={17} /> Produtos e custos</button></section>
     <div className="section-bar products-bar profit-bar">
       <div className="period-picker"><PeriodPicker period={period} />{!data && !res.error && <RefreshCw className="spin period-loading" size={16} />}</div>
-      {dashboard && company !== 'all' && <form className="tax-form" onSubmit={saveTax}>
-        <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); setTaxState(''); }}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
-        {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}<Info>No Lucro Real cada produto paga PIS + COFINS, menos se for monofásico, e ICMS, menos se tiver ICMS ST ou for isento. Marque isso no cadastro de Produtos. 9,25% = PIS 1,65% + COFINS 7,6% (não cumulativo).</Info></> : rateInput('tax_rate', 'Imposto sobre a nota')}
-        <button className="secondary" disabled={!data || taxState === 'Salvando...'}>Salvar</button>{taxState && <small>{taxState}</small>}</form>}
     </div>
     {res.error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{res.error}</div>}
     {data && <div className="profit-alerts">
@@ -333,7 +318,7 @@ function ProfitPage({ setPage, mode, company, companies }) {
       {t.ml_pending > 0 && <div className="source-alert"><Clock3 size={16} />{countLabel(t.ml_pending, 'venda ainda sem', 'vendas ainda sem')} o frete consultado: entra na próxima sincronização.</div>}
       {t.missing_cost_products > 0 && <div className="source-alert"><AlertCircle size={16} />{countLabel(t.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o anúncio não está associado a um produto com custo. O custo conta como zero.
         {!dashboard && <button className="link-button" onClick={() => setOnlyMissing(v => !v)}>{onlyMissing ? 'Mostrar todos' : 'Ver quais'}</button>}<button className="link-button" onClick={() => setPage('Anúncios')}>Associar</button></div>}
-      {!data.tax_configured && <div className="source-alert"><AlertCircle size={16} />{company === 'all' ? 'Falta o imposto de alguma empresa: escolha a empresa no topo e informe o regime e a alíquota no Dashboard.' : 'Escolha o regime (Simples ou Lucro Real) e a alíquota do imposto no Dashboard e clique em Salvar para o lucro descontar os impostos.'}</div>}
+      {!data.tax_configured && <button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />{company === 'all' ? 'Falta o imposto de alguma empresa' : 'Falta o imposto desta empresa'}: informe o regime (Simples ou Lucro Real) e as alíquotas em Configurações para o lucro descontar os impostos. Configurar</button>}
     </div>}
     {dashboard && <ProfitAnalytics data={data} range={range} />}
     {mode === 'abc' ? <AbcCards products={data?.products} /> : <section className="summary-strip profit-costs">{(cards.length ? cards : [['Custo dos produtos'], ['Tarifas do ML'], ['Frete pago no ML'], ['Impostos']]).map(([label, value, hint]) =>
@@ -425,8 +410,9 @@ function ListingsPage({ setPage, company, companies }) {
             <span className="ml-tags">{x.logistic_type && <MlTag>{SHIPPING_LABELS[x.logistic_type] || 'Outro envio'}</MlTag>}{LISTING_TYPES[x.listing_type] && <MlTag>{LISTING_TYPES[x.listing_type]}</MlTag>}{Number(x.catalog_listing) === 1 && <MlTag>Catálogo</MlTag>}{x.status && x.status !== 'active' && <span className="flag wait">{x.status === 'paused' ? 'pausado' : x.status}</span>}</span></div></div></td>
           <td className="num">{x.price !== null ? BRL.format(x.price) : '—'}</td>
           <td className="num">{UNITS.format(x.sold_30d)} un.<small>{BRL.format(x.revenue_30d)}</small></td>
-          <td>{x.product_name ? <><strong>{x.product_name}</strong><small>SKU {x.product_sku || '—'} · {x.product_cost > 0 ? `custo ${BRL.format(x.product_cost)}` : <span className="flag">sem custo</span>}{x.product_extra > 0 ? ` + ${BRL.format(x.product_extra)} extra` : ''} · {x.link_source === 'manual' ? 'escolhido na tela' : 'pelo SKU'}</small></> : <span className="flag">{x.link_source === 'manual' ? 'desassociado' : 'não associado'}</span>}</td>
-          <td className="num">{UNITS.format(x.units_per_sale)}</td>
+          <td>{x.components.length > 1 ? <><strong>Kit: {x.components.map(c => `${UNITS.format(c.units)}× ${c.name}`).join(' + ')}</strong><small>{x.components.length} produtos · {x.components.some(c => !(c.cost > 0)) ? <span className="flag">produto sem custo no kit</span> : 'custo de todos somado'}</small></>
+            : x.product_name ? <><strong>{x.product_name}</strong><small>SKU {x.product_sku || '—'} · {x.product_cost > 0 ? `custo ${BRL.format(x.product_cost)}` : <span className="flag">sem custo</span>}{x.product_extra > 0 ? ` + ${BRL.format(x.product_extra)} extra` : ''} · {x.link_source === 'manual' ? 'escolhido na tela' : 'pelo SKU'}</small></> : <span className="flag">{x.link_source === 'manual' ? 'desassociado' : 'não associado'}</span>}</td>
+          <td className="num">{x.components.length > 1 ? 'kit' : UNITS.format(x.units_per_sale)}</td>
           <td className="num">{x.sale_cost !== null ? BRL.format(x.sale_cost) : '—'}</td>
           <td><button className="secondary" onClick={() => setEditing(editing === key ? null : key)}>{editing === key ? 'Fechar' : x.product_name ? 'Trocar' : 'Associar'}</button></td>
         </tr>{editing === key && <tr className="link-editor-row"><td colSpan={7}><AssociationEditor listing={x} onDone={() => { setEditing(null); load(); }} /></td></tr>}</React.Fragment>; })}</tbody>
@@ -438,31 +424,40 @@ function ListingsPage({ setPage, company, companies }) {
   </>;
 }
 
-// Escolha do produto de um anúncio (busca por nome ou SKU) e das unidades por venda (kit).
+// Produtos de um anúncio (busca por nome ou SKU), cada um com as unidades que saem em cada venda.
+// Um produto só, ou vários num kit com produtos diferentes (ex.: 1 antipulgas + 1 vermífugo).
 function AssociationEditor({ listing, onDone }) {
   const [query, setQuery] = useState(listing.product_name || listing.sku || '');
   const [results, setResults] = useState([]); const [state, setState] = useState('');
-  const [chosen, setChosen] = useState(listing.product_id ? { id: listing.product_id, title: listing.product_name } : null);
-  const [units, setUnits] = useState(String(listing.units_per_sale).replace('.', ','));
+  const [parts, setParts] = useState(() => listing.components.map(c => ({ id: c.product_id, title: c.name, units: String(c.units).replace('.', ',') })));
+  const add = p => { setParts(list => list.some(x => x.id === p.id) ? list : [...list, { id: p.id, title: p.title, units: '1' }]); setState(''); };
+  const setUnits = (id, units) => setParts(list => list.map(x => x.id === id ? { ...x, units } : x));
   useEffect(() => {
     const q = query.trim(); if (q.length < 2) { setResults([]); return; }
     let active = true; const timer = setTimeout(() => api.searchHubProducts(String(listing.company_id), q).then(d => { if (active) setResults(d.items); }).catch(e => { if (active) setState(e.message); }), 250);
     return () => { active = false; clearTimeout(timer); };
   }, [query]);
-  const save = async productId => {
+  const save = async list => {
+    const sent = list.map(x => ({ product_id: x.id, units: parseMoney(x.units) }));
+    if (sent.some(x => !(x.units > 0))) { setState('Informe as unidades por venda de cada produto.'); return; }
     setState('Salvando...');
-    try { await api.associateListing(listing.item_id, listing.variation_id, productId, Number(String(units).replace(',', '.'))); api.expireCashFlow(); onDone(); }
+    try { await api.associateListing(listing.item_id, listing.variation_id, sent); api.expireCashFlow(); onDone(); }
     catch (e) { setState(e.message); }
   };
   return <div className="link-editor">
     <label className="day-search"><Search size={16} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar produto por nome ou SKU..." aria-label="Buscar produto" /></label>
-    <div className="link-results">{results.map(p => <button key={p.id} className={chosen?.id === p.id ? 'active' : ''} onClick={() => setChosen(p)}><strong>{p.title}</strong><small>SKU {p.sku || '—'} · {p.cost > 0 ? `custo ${BRL.format(p.cost)}` : 'sem custo'}{p.extra_cost > 0 ? ` + ${BRL.format(p.extra_cost)} extra` : ''}</small></button>)}
+    <div className="link-results">{results.map(p => <button key={p.id} className={parts.some(x => x.id === p.id) ? 'active' : ''} onClick={() => add(p)}><strong>{p.title}</strong><small>SKU {p.sku || '—'} · {p.cost > 0 ? `custo ${BRL.format(p.cost)}` : 'sem custo'}{p.extra_cost > 0 ? ` + ${BRL.format(p.extra_cost)} extra` : ''}</small></button>)}
       {query.trim().length >= 2 && !results.length && <small>Nenhum produto encontrado. Cadastre em Produtos.</small>}</div>
+    <div className="kit-parts">
+      <span>{parts.length > 1 ? `Kit com ${parts.length} produtos` : 'Produto'}<Info>Clique num produto da busca para colocar no anúncio. Kit com produtos diferentes: coloque cada um, com as unidades que saem em cada venda. O custo da venda soma todos; o valor da venda é dividido entre eles pelo custo de cada um, e cada produto paga o seu imposto.</Info></span>
+      {!parts.length && <small>Nenhum produto escolhido.</small>}
+      {parts.map(x => <div key={x.id} className="kit-part"><b>{x.title}</b>
+        <label>Unidades por venda <input inputMode="decimal" value={x.units} onChange={e => setUnits(x.id, e.target.value)} aria-label={`Unidades de ${x.title} em cada venda do anúncio`} /></label>
+        <button type="button" className="secondary" onClick={() => setParts(list => list.filter(y => y.id !== x.id))} aria-label={`Tirar ${x.title} do anúncio`}><X size={15} /></button></div>)}
+    </div>
     <div className="link-actions">
-      <span>Produto: <b>{chosen ? chosen.title : 'nenhum escolhido'}</b></span>
-      <label>Unidades por venda <input inputMode="decimal" value={units} onChange={e => setUnits(e.target.value)} aria-label="Unidades do produto em cada venda do anúncio" /></label>
-      <button className="primary" disabled={!chosen || state === 'Salvando...'} onClick={() => save(chosen.id)}>Salvar associação</button>
-      {listing.product_id && <button className="secondary" onClick={() => save(null)}>Desassociar</button>}
+      <button className="primary" disabled={!parts.length || state === 'Salvando...'} onClick={() => save(parts)}>Salvar associação</button>
+      {listing.product_id && <button className="secondary" onClick={() => save([])}>Desassociar</button>}
       {state && <small>{state}</small>}
     </div>
   </div>;
@@ -494,10 +489,10 @@ function HubProductsPage({ company, companies }) {
       {editing === 'new' && <div className="product-form-new"><ProductForm onDone={done} company={company} companies={companies} /></div>}
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando produtos...</div>
       : <div className="table-wrap"><table className="products-table hub-products-table">
-        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>CUSTO</th><th>CUSTO EXTRA</th><th>IMPOSTO</th><th>ANÚNCIOS</th><th></th></tr></thead>
+        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>CUSTO</th><th>CUSTO EXTRA</th><th>ANÚNCIOS</th><th></th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => editing === x.id
-          ? <tr key={x.id} className="link-editor-row"><td colSpan={8}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
-          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong></td><td className="num">{x.cost > 0 ? BRL.format(x.cost) : <span className="flag">sem custo</span>}</td><td className="num">{x.extra_cost > 0 ? BRL.format(x.extra_cost) : '—'}</td><td>{x.monofasico ? 'Monofásico' : 'PIS/COFINS'} · {x.icms ? 'ICMS' : 'sem ICMS'}</td><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
+          ? <tr key={x.id} className="link-editor-row"><td colSpan={7}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
+          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong></td><td className="num">{x.cost > 0 ? BRL.format(x.cost) : <span className="flag">sem custo</span>}</td><td className="num">{x.extra_cost > 0 ? BRL.format(x.extra_cost) : '—'}</td><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
       </table>
       {data && items.length === 0 && <div className="empty-row">{needle || filter !== 'all' ? 'Nenhum produto com esse filtro.' : 'Nenhum produto cadastrado.'}</div>}
       {items.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, items.length - limit)} de {items.length - limit} <ChevronDown size={17} /></button>}
@@ -509,16 +504,16 @@ function HubProductsPage({ company, companies }) {
 function ProductForm({ product, onDone, company, companies }) {
   const money = v => v ? Number(v).toFixed(2).replace('.', ',') : '';
   const [form, setForm] = useState({ sku: product?.sku || '', title: product?.title || '', cost: money(product?.cost), extra: money(product?.extra_cost),
-    monofasico: !!product?.monofasico, icms: product ? product.icms : true,
     owner: product ? (product.company_id === null ? '' : String(product.company_id)) : (company === 'all' ? '' : company) });
   const [state, setState] = useState(''); const [confirm, setConfirm] = useState(false);
-  const set = k => e => { setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })); setState(''); };
+  const set = k => e => { setForm(f => ({ ...f, [k]: e.target.value })); setState(''); };
   const save = async e => {
     e.preventDefault();
     const cost = parseMoney(form.cost) ?? 0, extra = parseMoney(form.extra) ?? 0;
+    // O imposto do produto é marcado em Configurações: aqui só é repassado, para salvar o custo não apagar as marcações.
     if (!(cost >= 0) || !(extra >= 0)) { setState('Custo inválido'); return; }
     setState('Salvando...');
-    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra, monofasico: form.monofasico, icms: form.icms }); api.expireCashFlow(); onDone(true); }
+    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra, monofasico: !!product?.monofasico, icms: product ? product.icms : true }); api.expireCashFlow(); onDone(true); }
     catch (err) { setState(err.message); }
   };
   const remove = async () => {
@@ -532,9 +527,6 @@ function ProductForm({ product, onDone, company, companies }) {
     <label className="grow">Produto<input value={form.title} onChange={set('title')} required maxLength={255} autoFocus /></label>
     <label>Custo (R$)<input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="0,00" /></label>
     <label>Custo extra (R$)<input inputMode="decimal" value={form.extra} onChange={set('extra')} placeholder="0,00" /></label>
-    <label className="check"><input type="checkbox" checked={form.monofasico} onChange={set('monofasico')} aria-describedby="tax-hint" />Monofásico (não paga PIS/COFINS)</label>
-    <label className="check"><input type="checkbox" checked={form.icms} onChange={set('icms')} aria-describedby="tax-hint" />Paga ICMS na venda</label>
-    <small id="tax-hint" className="product-form-hint">Só vale para empresa no Lucro Real (no Simples o imposto é a alíquota fixa). Monofásico: o PIS/COFINS já foi pago na indústria, a revenda não paga. Desmarque o ICMS se o produto tem ICMS ST (já recolhido antes) ou é isento.</small>
     <div className="link-actions">
       <button className="primary" disabled={state === 'Salvando...'}>Salvar</button><button type="button" className="secondary" onClick={() => onDone(false)}>Cancelar</button>
       {product && <button type="button" className="secondary danger" onClick={remove}>{confirm ? `Confirmar exclusão${product.listings ? ` (${countLabel(product.listings, 'anúncio fica', 'anúncios ficam')} sem produto)` : ''}` : 'Excluir'}</button>}
@@ -729,9 +721,67 @@ function ExpenseForm({ month, onSaved, company, companies }) {
 
 
 
+// Imposto de cada empresa: Simples (alíquota fixa sobre a nota) ou Lucro Real (PIS + COFINS e ICMS, conforme cada produto).
+const NO_TAX = { tax_regime: 'simples', tax_rate: null, pis_cofins: null, icms: null };
+function TaxForm({ company, tax, onSaved }) {
+  const shown = v => v === null ? '' : String(v).replace('.', ',');
+  const [regime, setRegime] = useState(tax.tax_regime);
+  // PIS 1,65% + COFINS 7,6% (não cumulativo) já vem sugerido no Lucro Real.
+  const [rates, setRates] = useState({ tax_rate: shown(tax.tax_rate), pis_cofins: tax.pis_cofins === null ? '9,25' : shown(tax.pis_cofins), icms: shown(tax.icms) });
+  const [state, setState] = useState('');
+  const save = async e => {
+    e.preventDefault(); setState('Salvando...');
+    const fields = regime === 'real' ? ['pis_cofins', 'icms'] : ['tax_rate'];
+    try { onSaved(company.id, await api.saveTaxRate(String(company.id), { tax_regime: regime, ...Object.fromEntries(fields.map(k => [k, parseMoney(rates[k])])) })); api.expireCashFlow(); setState('Salvo'); }
+    catch (err) { setState(err.message); }
+  };
+  const rateInput = (k, label) => <label key={k}>{label} <span><input inputMode="decimal" value={rates[k]} onChange={e => { setRates(r => ({ ...r, [k]: e.target.value })); setState(''); }} aria-label={`${label} da ${company.name}, em porcentagem`} />%</span></label>;
+  return <form className="tax-form tax-company" onSubmit={save}>
+    <span className="tax-company-name"><CompanySymbol company={company} />{company.name}</span>
+    <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); setState(''); }} aria-label={`Regime de imposto da ${company.name}`}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
+    {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}</> : rateInput('tax_rate', 'Imposto sobre a nota')}
+    <button className="secondary" disabled={state === 'Salvando...'}>Salvar</button>{state && <small>{state}</small>}
+  </form>;
+}
+
+// Imposto de cada produto no Lucro Real: monofásico (a revenda não paga PIS/COFINS) e se paga ICMS na venda (sem ICMS = ICMS ST ou isento).
+function ProductTaxList({ companies, realIds }) {
+  const [items, setItems] = useState(null); const [error, setError] = useState(''); const [query, setQuery] = useState(''); const [limit, setLimit] = useState(50);
+  useEffect(() => { api.hubProducts('all').then(d => setItems(d.items)).catch(e => setError(e.message)); }, []);
+  useEffect(() => setLimit(50), [query]);
+  const needle = normalizeText(query.trim());
+  // Produto de empresa no Simples não usa estas marcações; o "das duas" aparece quando alguma empresa está no Lucro Real.
+  const list = (items || []).filter(p => (p.company_id === null ? realIds.length > 0 : realIds.includes(p.company_id)) && (!needle || normalizeText(`${p.title} ${p.sku}`).includes(needle)));
+  const toggle = async (p, field) => {
+    const next = { ...p, [field]: !p[field] }; setError('');
+    setItems(all => all.map(x => x.id === p.id ? next : x));
+    try { await api.saveHubProduct({ id: p.id, company_id: p.company_id, sku: p.sku || '', title: p.title, cost: p.cost, extra_cost: p.extra_cost, monofasico: next.monofasico, icms: next.icms }); api.expireCashFlow(); }
+    catch (e) { setItems(all => all.map(x => x.id === p.id ? p : x)); setError(`${p.title}: ${e.message}`); }
+  };
+  return <section className="panel products-panel tax-products">
+    <div className="panel-head"><div><h2>Imposto de cada produto<Info>Só para empresa no Lucro Real. Monofásico: o PIS/COFINS já foi pago na indústria e a revenda não paga. Paga ICMS: desmarque quando o produto tem ICMS ST (já recolhido antes) ou é isento. Num kit, cada produto do anúncio paga o seu imposto sobre a parte dele no valor da venda.</Info></h2><p>Marque e a mudança já vale para o lucro.</p></div></div>
+    {!realIds.length ? <div className="empty-row">Nenhuma empresa está no Lucro Real: no Simples o imposto é a alíquota fixa da empresa, acima.</div> : <>
+      <div className="day-toolbar"><label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar produto ou SKU..." /></label></div>
+      {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
+      {!items && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando produtos...</div>
+      : <div className="table-wrap"><table className="products-table hub-products-table">
+        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>MONOFÁSICO</th><th>PAGA ICMS</th></tr></thead>
+        <tbody>{list.slice(0, limit).map(p => <tr key={p.id}><td>{p.sku || '—'}</td><td><CompanyTag ids={p.company_id === null ? null : [p.company_id]} companies={companies} /></td><td><strong>{p.title}</strong></td>
+          <td><label className="tax-check"><input type="checkbox" checked={p.monofasico} onChange={() => toggle(p, 'monofasico')} aria-label={`${p.title}: monofásico, não paga PIS/COFINS`} />{p.monofasico ? 'Sim, sem PIS/COFINS' : 'Não'}</label></td>
+          <td><label className="tax-check"><input type="checkbox" checked={p.icms} onChange={() => toggle(p, 'icms')} aria-label={`${p.title}: paga ICMS na venda`} />{p.icms ? 'Sim' : 'Não (ST ou isento)'}</label></td></tr>)}</tbody>
+      </table>
+      {items && list.length === 0 && <div className="empty-row">{needle ? 'Nenhum produto com essa busca.' : 'Nenhum produto cadastrado para as empresas no Lucro Real. Cadastre em Produtos.'}</div>}
+      {list.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, list.length - limit)} de {list.length - limit} <ChevronDown size={17} /></button>}
+      </div>}</>}
+  </section>;
+}
+
 function SettingsPage({ live, showToast }) {
   const companies = live?.integrations?.companies || DEMO_COMPANIES;
   const [error, setError] = useState('');
+  const [savedTax, setSavedTax] = useState({});
+  const taxOf = c => savedTax[c.id] || c.tax || NO_TAX;
+  const realIds = companies.filter(c => taxOf(c).tax_regime === 'real').map(c => c.id);
   const params = new URLSearchParams(window.location.search);
   const returned = params.get('integration') === 'mercadolivre';
   const connect = async c => { if (!live) { showToast(); return; } setError(''); try { await api.startMeli(c.id); } catch (err) { setError(err.message); } };
@@ -744,7 +794,11 @@ function SettingsPage({ live, showToast }) {
     </div>}
     <section className="integration-cards">{companies.map(c => <article className="panel integration-card" key={c.id}><CompanySymbol company={c} size="lg" /><div className="grow"><h2>{c.name}</h2><p>Mercado Livre e Mercado Pago</p><span className={c.connected ? 'connected' : 'disconnected'}><i></i>{c.via_concilia ? (c.connected ? 'Conectada pela conexão do robô do CONCILIA' : 'Aguardando a conexão do robô do CONCILIA') : c.connected ? `Conectado${c.ml_user_id ? ` · conta ${c.ml_user_id}` : ''}` : 'Não conectado'}</span></div>
       {c.via_concilia ? <Info align="right">Esta empresa usa a mesma conta do Mercado Livre que o robô do CONCILIA. O Hub aproveita o acesso que o robô mantém renovado (copiado a cada 5 minutos) e nunca renova sozinho, para não derrubar o robô. Por isso não há botão de conectar aqui.</Info>
-        : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section></>;
+        : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section>
+    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>Simples: uma alíquota fixa sobre o total da nota (produtos + frete pago pelo comprador). Lucro Real: PIS + COFINS (9,25% = PIS 1,65% + COFINS 7,6%, não cumulativo) e ICMS sobre cada produto, conforme as marcações de cada um logo abaixo. O lucro, a margem, a Curva ABC e o DRE descontam esse imposto.</Info></h2><p>Regime e alíquotas de cada empresa.</p></div></div>
+      {companies.map(c => <TaxForm key={`${c.id}-${c.tax ? 'live' : 'demo'}`} company={c} tax={taxOf(c)} onSaved={(id, tax) => setSavedTax(t => ({ ...t, [id]: tax }))} />)}
+    </section>
+    <ProductTaxList companies={companies} realIds={realIds} /></>;
 }
 
 function Login({ onLogin, onDemo, offline }) {

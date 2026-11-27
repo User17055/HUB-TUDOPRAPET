@@ -18,7 +18,7 @@ $orders = [
 ];
 $shipments = ['S1' => ['seller_cost' => 57.15, 'buyer_cost' => 0.0, 'logistic_type' => 'fulfillment'], 'S2' => ['seller_cost' => 20.0, 'buyer_cost' => 9.99, 'logistic_type' => 'xd_drop_off'], 'S4' => ['seller_cost' => null, 'buyer_cost' => null, 'logistic_type' => null]];
 $omega = ['product_id' => '20', 'name' => 'Ômega 500', 'sku' => '1801699', 'cost' => 10.56];
-$links = ['MLB3|' => $omega + ['units' => 2.0]];
+$links = ['MLB3|' => [$omega + ['units' => 2.0]]];
 $bySku = ['bravec2501' => ['product_id' => '10', 'name' => 'Bravecto 250', 'sku' => 'BRAVEC2501', 'cost' => 111.0], '1801699' => $omega];
 
 $sales = Profit::mlSales($orders, $shipments, $links, $bySku);
@@ -64,8 +64,26 @@ $byName = array_column($real['products'], null, 'name');
 check($real['sales'][0]['tax'] === 65.4 && $byName['A']['tax'] === 21.6 && $byName['B']['tax'] === 11.1 && $byName['C']['tax'] === 32.7 && $byName['A']['profit'] === 38.4);
 check(Profit::compute([$sale], 0.0)['sales'][0]['tax'] === 43.2);           // Simples: 12% sobre 360, marcações do produto ignoradas
 // As marcações do produto vinculado chegam na linha da venda.
-$l = Profit::mlSales([$orders[0]], $shipments, ['MLB1|' => ['product_id' => '10', 'name' => 'Bravecto 250', 'sku' => 'BRAVEC2501', 'cost' => 111.0, 'monofasico' => true, 'icms' => false, 'units' => 1.0]], [])[0]['lines'][0];
+$l = Profit::mlSales([$orders[0]], $shipments, ['MLB1|' => [['product_id' => '10', 'name' => 'Bravecto 250', 'sku' => 'BRAVEC2501', 'cost' => 111.0, 'monofasico' => true, 'icms' => false, 'units' => 1.0]]], [])[0]['lines'][0];
 check($l['monofasico'] === true && $l['icms'] === false);
+
+// Kit com produtos diferentes: 3 vendas de 100 do anúncio KIT = 1 × A (custo 30) + 2 × B (custo 10).
+// O valor vai pelo custo no kit (30 e 20 → 60% e 40%), cada produto com custo e imposto próprios.
+$kit = ['MLBK|' => [['product_id' => '1', 'name' => 'A', 'sku' => 'A', 'cost' => 30.0, 'monofasico' => true, 'icms' => true, 'units' => 1.0],
+    ['product_id' => '2', 'name' => 'B', 'sku' => 'B', 'cost' => 10.0, 'monofasico' => false, 'icms' => false, 'units' => 2.0]]];
+$kitOrder = ['order_id' => 'K', 'pack_id' => null, 'shipment_id' => 'S1', 'status' => 'paid', 'sold_at' => '2026-10-09', 'buyer' => 'Z', 'items' => [$item('MLBK', 'KIT', 3, 100.0, 0.0)]];
+$kitLines = Profit::mlSales([$kitOrder], $shipments, $kit, [])[0]['lines'];
+check(count($kitLines) === 2 && $kitLines[0]['value'] === 180.0 && $kitLines[1]['value'] === 120.0 && $kitLines[0]['qty'] === 3.0 && $kitLines[1]['qty'] === 6.0);
+$k = Profit::compute(Profit::mlSales([$kitOrder], $shipments, $kit, []), 0.0) ;
+$kp = array_column($k['products'], null, 'name');
+check($k['sales'][0]['revenue'] === 300.0 && $k['sales'][0]['cost'] === 150.0 && $kp['A']['cost'] === 90.0 && $kp['B']['cost'] === 60.0 && $kp['B']['units'] === 6.0);
+// Imposto do kit por produto (Lucro Real 9,25% + 18%): A monofásico → só ICMS sobre 180; B com ST → só PIS/COFINS sobre 120.
+$kr = Profit::compute(array_map(fn($s) => $s + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]], Profit::mlSales([$kitOrder], $shipments, $kit, [])), 0.0);
+check($kr['sales'][0]['tax'] === round(180 * 0.18 + 120 * 0.0925, 2));
+// Kit sem custo em nenhum produto: o valor vai pelas unidades (1 e 2 → 1/3 e 2/3).
+$free = array_map(fn($p) => ['cost' => 0.0] + $p, $kit['MLBK|']);
+$freeLines = Profit::mlSales([$kitOrder], $shipments, ['MLBK|' => $free], [])[0]['lines'];
+check(round($freeLines[0]['value'], 2) === 100.0 && round($freeLines[1]['value'], 2) === 200.0);
 
 // DRE: despesas somadas por categoria; resultado = lucro bruto − despesas.
 $d = Profit::dre(['revenue' => 1000.0, 'fee' => 100.0, 'shipping' => 50.0, 'tax' => 60.0, 'cost' => 400.0, 'profit' => 390.0],
