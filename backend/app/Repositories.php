@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/PaymentDisplay.php';
 
 final class TokenStore
 {
@@ -208,7 +209,7 @@ final class HubRepository
         unset($r);
         usort($rows,static fn($a,$b)=>[$b['revenue_30d'],$a['title']]<=>[$a['revenue_30d'],$b['title']]);
         $linked=count(array_filter($rows,static fn($r)=>$r['product_id']!==null));
-        return ['items'=>$rows,'totals'=>['listings'=>count($rows),'linked'=>$linked,'unlinked'=>count($rows)-$linked,'without_cost'=>count(array_filter($rows,static fn($r)=>$r['sale_cost']===null))],
+        return ['items'=>$rows,'photos_missing'=>count(array_filter($rows,static fn($r)=>empty($r['thumbnail']))),'totals'=>['listings'=>count($rows),'linked'=>$linked,'unlinked'=>count($rows)-$linked,'without_cost'=>count(array_filter($rows,static fn($r)=>$r['sale_cost']===null))],
             'listings_synced_at'=>self::syncedAt('ml_listings_synced_at',$companies),'ml_connected'=>self::anyConnected($companies)];
     }
 
@@ -217,28 +218,48 @@ final class HubRepository
     {
         self::flowRange('mercadolivre',$from,$to);
         $db=Database::connection();
-        $stmt=$db->prepare("SELECT r.company_id,r.payment_id,r.order_id,r.approved_at,r.expected_release_at,r.released_at,r.gross_amount,r.fees_amount,r.net_amount,r.reconciliation_status,o.buyer,o.pack_id,o.items_json,o.sold_at
+        $stmt=$db->prepare("SELECT r.provider,r.company_id,r.payment_id,r.order_id,r.approved_at,r.expected_release_at,r.released_at,r.gross_amount,r.fees_amount,r.net_amount,r.release_status,r.raw_json,r.reconciliation_status,o.buyer,o.pack_id,o.items_json,o.sold_at
             FROM marketplace_receivables r LEFT JOIN ml_orders o ON o.order_id=r.order_id
-            WHERE r.provider='mercadolivre' AND ".self::inCompanies($companies,'r.company_id')." AND COALESCE(o.sold_at,r.approved_at)>=? AND COALESCE(o.sold_at,r.approved_at)<DATE_ADD(?,INTERVAL 1 DAY)
+            WHERE r.provider IN ('mercadolivre','mercadopago_shipping') AND ".self::inCompanies($companies,'r.company_id')." AND COALESCE(o.sold_at,r.approved_at)>=? AND COALESCE(o.sold_at,r.approved_at)<DATE_ADD(?,INTERVAL 1 DAY)
             ORDER BY COALESCE(o.sold_at,r.approved_at) DESC LIMIT 5000");
         $stmt->execute([$from,$to]);
+        $adjustments=MpAccountReports::adjustments($companies);
         $thumbs=self::thumbnails($companies);
-        $items=[];$t=['released'=>0.0,'released_count'=>0,'pending'=>0.0,'pending_count'=>0,'cancelled_count'=>0,'gross'=>0.0,'fees'=>0.0];
+        $items=[];$t=['released'=>0.0,'released_count'=>0,'pending'=>0.0,'pending_count'=>0,'cancelled_count'=>0,'gross'=>0.0,'fees'=>0.0,'deductions'=>0.0,'unconfirmed_count'=>0,'shipping_released'=>0.0,'shipping_pending'=>0.0,'shipping_count'=>0,'report_adjustment'=>0.0,'report_adjustment_count'=>0];
         foreach($stmt->fetchAll() as $r){
-            $status=$r['reconciliation_status']==='cancelled'?'cancelled':(in_array($r['reconciliation_status'],['available','matched','reconciled'],true)?'released':'pending');
-            $net=(float)$r['net_amount'];
+            $r=array_merge($r,$adjustments[$r['company_id'].':'.$r['payment_id']]??[]);
+            $display=PaymentDisplay::amounts($r);
+            $status=$display['status'];
+            $net=$display['net'];
             $items[]=['company_id'=>(int)$r['company_id'],'payment_id'=>$r['payment_id'],'order_id'=>$r['order_id'],'ref'=>$r['pack_id']?:$r['order_id'],'sold_at'=>$r['sold_at']??$r['approved_at'],'buyer'=>$r['buyer'],
-                'items'=>array_map(static fn($i)=>$i['title']??'',$orderItems=json_decode((string)$r['items_json'],true)?:[]),'thumbnail'=>$thumbs[(string)($orderItems[0]['item_id']??'')]??null,'gross'=>(float)$r['gross_amount'],'fees'=>(float)$r['fees_amount'],'net'=>$net,
+                'items'=>array_map(static fn($i)=>$i['title']??'',$orderItems=json_decode((string)$r['items_json'],true)?:[]),'thumbnail'=>$thumbs[(string)($orderItems[0]['item_id']??'')]??null,'gross'=>$display['gross'],'fees'=>(float)$r['fees_amount'],'deductions'=>$display['deductions'],'net'=>$net,'net_confirmed'=>$display['net_confirmed'],'api_net'=>$display['api_net'],'net_source'=>$display['net_source'],'report_adjustment'=>$display['report_adjustment'],'report_entry_id'=>$display['report_entry_id'],
                 'release_at'=>$r['released_at']??$r['expected_release_at'],'status'=>$status];
+            $last=array_key_last($items);
+            $items[$last]['kind']=$r['provider']==='mercadopago_shipping'?'freight_credit':'sale';
+            if($r['provider']==='mercadopago_shipping'){
+                $items[$last]['items']=['Crédito de frete'];
+                $items[$last]['buyer']='Mercado Pago';
+                $items[$last]['ref']=$r['order_id']?:$r['payment_id'];
+                $items[$last]['thumbnail']=null;
+            }
             if($status==='cancelled'){$t['cancelled_count']++;continue;}
-            $t[$status]+=$net;$t[$status.'_count']++;$t['gross']+=(float)$r['gross_amount'];$t['fees']+=(float)$r['fees_amount'];
+            $t['gross']+=$display['gross'];
+            if(!$display['net_confirmed']){$t['unconfirmed_count']++;continue;}
+            $t[$status]+=$net;$t[$status.'_count']++;$t['fees']+=(float)$r['fees_amount'];$t['deductions']+=$display['deductions'];
+            if(abs((float)$display['report_adjustment'])>.005){$t['report_adjustment']+=$display['report_adjustment'];$t['report_adjustment_count']++;}
+            if($r['provider']==='mercadopago_shipping'){$t['shipping_'.$status]+=$net;$t['shipping_count']++;}
         }
         // A liberar de todas as vendas (não só do período) e o que libera nos próximos 7 dias.
-        $all=$db->query("SELECT COALESCE(SUM(net_amount),0) total,COUNT(*) n,COALESCE(SUM(CASE WHEN expected_release_at<DATE_ADD(CURDATE(),INTERVAL 8 DAY) THEN net_amount END),0) week,MIN(expected_release_at) next_at
-            FROM marketplace_receivables WHERE provider='mercadolivre' AND reconciliation_status IN ('expected','divergent') AND ".self::inCompanies($companies,'company_id'))->fetch();
-        foreach(['released','pending','gross','fees'] as $k)$t[$k]=round($t[$k],2);
+        $pendingRows=$db->query("SELECT provider,company_id,payment_id,gross_amount,net_amount,release_status,reconciliation_status,expected_release_at,raw_json
+            FROM marketplace_receivables WHERE provider IN ('mercadolivre','mercadopago_shipping') AND (reconciliation_status IN ('expected','divergent') OR release_status IS NULL OR release_status<>'released') AND ".self::inCompanies($companies,'company_id'))->fetchAll();
+        foreach($pendingRows as &$pendingRow)$pendingRow=array_merge($pendingRow,$adjustments[$pendingRow['company_id'].':'.$pendingRow['payment_id']]??[]);unset($pendingRow);
+        $today=new DateTimeImmutable('today',new DateTimeZone('America/Sao_Paulo'));
+        $all=PaymentDisplay::pending($pendingRows,$today);
+        $shipping=PaymentDisplay::pending(array_values(array_filter($pendingRows,static fn($r)=>$r['provider']==='mercadopago_shipping')),$today);
+        $all['shipping_amount']=$shipping['amount'];$all['shipping_count']=$shipping['count'];
+        foreach(['released','pending','gross','fees','deductions','shipping_released','shipping_pending','report_adjustment'] as $k)$t[$k]=round($t[$k],2);
         return ['from'=>$from,'to'=>$to,'items'=>$items,'totals'=>$t,
-            'pending_all'=>['amount'=>round((float)$all['total'],2),'count'=>(int)$all['n'],'next_7_days'=>round((float)$all['week'],2),'next_at'=>$all['next_at']],
+            'pending_all'=>$all,'bank_balance'=>MpBankReports::summary($companies),
             'ml_connected'=>self::anyConnected($companies),'ml_orders_synced_at'=>self::syncedAt('ml_orders_synced_at',$companies)];
     }
 

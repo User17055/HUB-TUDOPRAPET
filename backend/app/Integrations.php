@@ -1,5 +1,9 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/ListingPhoto.php';
+require_once __DIR__ . '/MercadoPagoShipping.php';
+require_once __DIR__ . '/MpAccountReports.php';
+require_once __DIR__ . '/MpBankReports.php';
 
 final class MercadoLivre
 {
@@ -103,6 +107,9 @@ final class MercadoLivre
             try{self::savePayment((string)$r['payment_id'],Http::request('GET','https://api.mercadopago.com/v1/payments/'.rawurlencode((string)$r['payment_id']),['headers'=>$mpHeaders]),(string)$r['order_id']);$count++;}
             catch(Throwable $e){error_log('Repasse '.$r['payment_id'].': '.$e->getMessage());}
         }
+        try{$count+=MercadoPagoShipping::sync(self::$company,$headers,$seller);}catch(Throwable $e){error_log('Créditos de frete do MP: '.$e->getMessage());}
+        try{$count+=MpAccountReports::syncPending(self::$company,$headers,$seller);}catch(Throwable $e){error_log('Relatório oficial do MP: '.$e->getMessage());}
+        try{$count+=MpBankReports::sync(self::$company,$headers,$seller);}catch(Throwable $e){error_log('Extrato da conta MP: '.$e->getMessage());}
         return $count;
     }
 
@@ -129,11 +136,11 @@ final class MercadoLivre
         foreach(array_chunk(array_values(array_unique($ids)),20) as $chunk){
             foreach(Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$chunk),'include_attributes'=>'all']),['headers'=>$headers]) as $wrapper){
                 $b=$wrapper['body']??[];if(($wrapper['code']??0)!==200||empty($b['id']))continue;
-                $base=['company_id'=>self::$company,'item_id'=>$b['id'],'status'=>$b['status']??null,'listing_type'=>$b['listing_type_id']??null,'logistic_type'=>$b['shipping']['logistic_type']??null,'catalog_listing'=>!empty($b['catalog_listing']),'permalink'=>$b['permalink']??null,'thumbnail'=>$b['secure_thumbnail']??$b['thumbnail']??null];
+                $base=['company_id'=>self::$company,'item_id'=>$b['id'],'status'=>$b['status']??null,'listing_type'=>$b['listing_type_id']??null,'logistic_type'=>$b['shipping']['logistic_type']??null,'catalog_listing'=>!empty($b['catalog_listing']),'permalink'=>$b['permalink']??null,'thumbnail'=>ListingPhoto::fromItem($b)];
                 if(empty($b['variations'])){HubRepository::upsertMlListing($base+['variation_id'=>'','title'=>$b['title']??'','sku'=>$skuOf($b),'price'=>$b['price']??null,'available_quantity'=>$b['available_quantity']??null]);$count++;continue;}
                 foreach($b['variations'] as $v){
                     $names=implode(' / ',array_filter(array_map(static fn($c)=>$c['value_name']??null,$v['attribute_combinations']??[])));
-                    HubRepository::upsertMlListing($base+['variation_id'=>(string)$v['id'],'title'=>trim(($b['title']??'').($names!==''?" — {$names}":'')),'sku'=>$skuOf($v),'price'=>$v['price']??$b['price']??null,'available_quantity'=>$v['available_quantity']??null]);$count++;
+                    HubRepository::upsertMlListing(array_replace($base,['thumbnail'=>ListingPhoto::fromItem($b,$v)])+['variation_id'=>(string)$v['id'],'title'=>trim(($b['title']??'').($names!==''?" — {$names}":'')),'sku'=>$skuOf($v),'price'=>$v['price']??$b['price']??null,'available_quantity'=>$v['available_quantity']??null]);$count++;
                 }
             }
         }
@@ -148,17 +155,17 @@ final class MercadoLivre
     private static function fillListingDetails(array $headers): int
     {
         $db=Database::connection();$count=0;
-        $ids=$db->query('SELECT DISTINCT item_id FROM ml_listings WHERE company_id='.self::$company.' AND thumbnail IS NULL ORDER BY updated_at DESC LIMIT 200')->fetchAll(PDO::FETCH_COLUMN);
+        $ids=$db->query('SELECT item_id FROM ml_listings WHERE company_id='.self::$company.' AND (thumbnail IS NULL OR LENGTH(thumbnail)=0) GROUP BY item_id ORDER BY MAX(updated_at) DESC, item_id ASC LIMIT 200')->fetchAll(PDO::FETCH_COLUMN);
         $update=$db->prepare('UPDATE ml_listings SET thumbnail=?,permalink=COALESCE(?,permalink),status=COALESCE(?,status),logistic_type=COALESCE(?,logistic_type),listing_type=COALESCE(?,listing_type),catalog_listing=COALESCE(?,catalog_listing) WHERE company_id=? AND item_id=?');
-        $stock=$db->prepare('UPDATE ml_listings SET price=COALESCE(?,price),available_quantity=COALESCE(?,available_quantity) WHERE company_id=? AND item_id=? AND variation_id=?');
+        $stock=$db->prepare('UPDATE ml_listings SET thumbnail=COALESCE(?,thumbnail),price=COALESCE(?,price),available_quantity=COALESCE(?,available_quantity) WHERE company_id=? AND item_id=? AND variation_id=?');
         foreach(array_chunk($ids,20) as $chunk){
-            $page=Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$chunk),'attributes'=>'id,price,status,available_quantity,listing_type_id,catalog_listing,permalink,secure_thumbnail,thumbnail,shipping,variations']),['headers'=>$headers]);
+            $page=Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$chunk),'attributes'=>'id,price,status,available_quantity,listing_type_id,catalog_listing,permalink,secure_thumbnail,thumbnail,pictures,shipping,variations']),['headers'=>$headers]);
             foreach($page as $w){
                 $b=$w['body']??[];if(($w['code']??0)!==200||empty($b['id']))continue;
-                $pic=str_replace('http://','https://',(string)($b['secure_thumbnail']??$b['thumbnail']??''));
-                $update->execute([$pic!==''?$pic:null,$b['permalink']??null,$b['status']??null,$b['shipping']['logistic_type']??null,$b['listing_type_id']??null,isset($b['catalog_listing'])?(int)(bool)$b['catalog_listing']:null,self::$company,(string)$b['id']]);
-                $stock->execute([$b['price']??null,$b['available_quantity']??null,self::$company,(string)$b['id'],'']);
-                foreach($b['variations']??[] as $v)$stock->execute([$v['price']??null,$v['available_quantity']??null,self::$company,(string)$b['id'],(string)($v['id']??'')]);
+                $pic=ListingPhoto::fromItem($b);
+                $update->execute([$pic,$b['permalink']??null,$b['status']??null,$b['shipping']['logistic_type']??null,$b['listing_type_id']??null,isset($b['catalog_listing'])?(int)(bool)$b['catalog_listing']:null,self::$company,(string)$b['id']]);
+                $stock->execute([ListingPhoto::fromItem($b),$b['price']??null,$b['available_quantity']??null,self::$company,(string)$b['id'],'']);
+                foreach($b['variations']??[] as $v)$stock->execute([ListingPhoto::fromItem($b,$v),$v['price']??null,$v['available_quantity']??null,self::$company,(string)$b['id'],(string)($v['id']??'')]);
                 $count++;
             }
         }

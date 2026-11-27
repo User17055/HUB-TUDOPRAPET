@@ -405,6 +405,7 @@ function ListingsPage({ setPage, company, companies }) {
     <section className="page-heading"><div><h1><PageIcon name="Anúncios"/>Anúncios<Info>Todos os anúncios (e variações) do Mercado Livre. Cada um precisa estar associado a um produto, que é de onde vem o custo usado no lucro. A associação é automática quando o SKU do anúncio é igual ao SKU do produto; quando não bater, use Associar ou Trocar. Em kits, informe quantas unidades do produto saem em cada venda (ex.: kit com 2 = 2).</Info></h1></div><button className="primary" onClick={() => setPage('Produtos')}><Package size={17} /> Produtos</button></section>
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     {data && !data.ml_connected && <button className="source-alert listings-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: os anúncios aparecem depois da conexão. Conectar</button>}
+    {data?.photos_missing > 0 && <div className="source-alert" role="status">{data.photos_missing} anúncio(s) ainda sem foto na conexão do Mercado Livre. Confira a permissão de leitura de Publicação e sincronização no aplicativo da integração.</div>}
     <section className="summary-strip">
       <div><span>Anúncios e variações</span><strong>{t ? t.listings : '—'}</strong><small>{data?.listings_synced_at ? `Lista do ML atualizada em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.listings_synced_at.replace(' ', 'T')))}` : 'Os vendidos aparecem pelos pedidos'}</small></div>
       <div><span>Associados<Info>Anúncios ligados a um produto. É do produto que vem o custo usado no lucro.</Info></span><strong>{t ? t.linked : '—'}</strong></div>
@@ -419,7 +420,7 @@ function ListingsPage({ setPage, company, companies }) {
       : <div className="table-wrap"><table className="products-table listings-table">
         <thead><tr><th>ANÚNCIO</th><th>PREÇO</th><th>VENDAS 30 DIAS</th><th>PRODUTO</th><th>UN./VENDA</th><th>CUSTO/VENDA</th><th></th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => { const key = `${x.item_id}|${x.variation_id}`; return <React.Fragment key={key}><tr>
-          <td><div className="listing-cell">{x.thumbnail ? <img src={x.thumbnail} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span className="listing-thumb" />}<div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong>
+          <td><div className="listing-cell"><Thumb key={x.thumbnail || x.item_id} src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong>
             <small>{x.item_id}{x.variation_id ? ` · variação ${x.variation_id}` : ''} · SKU {x.sku || '—'}</small>
             <span className="ml-tags">{x.logistic_type && <MlTag>{SHIPPING_LABELS[x.logistic_type] || 'Outro envio'}</MlTag>}{LISTING_TYPES[x.listing_type] && <MlTag>{LISTING_TYPES[x.listing_type]}</MlTag>}{Number(x.catalog_listing) === 1 && <MlTag>Catálogo</MlTag>}{x.status && x.status !== 'active' && <span className="flag wait">{x.status === 'paused' ? 'pausado' : x.status}</span>}</span></div></div></td>
           <td className="num">{x.price !== null ? BRL.format(x.price) : '—'}</td>
@@ -547,45 +548,64 @@ function ReceivablesPage({ setPage, company, companies }) {
   const showTag = company === 'all';
   const period = usePeriod(); const { range } = period;
   const res = useRemote(['receivables', company, range.from, range.to], () => api.receivables(company, range.from, range.to), () => api.peekReceivables(company, range.from, range.to));
-  const data = res.data; const t = data?.totals; const all = data?.pending_all;
-  const [tab, setTab] = useState('all'); const [query, setQuery] = useState(''); const [limit, setLimit] = useState(50);
-  useEffect(() => setLimit(50), [tab, query, range.from, range.to]);
+  const data = res.data; const t = data?.totals; const all = data?.pending_all; const bank = data?.bank_balance;
+  const [tab, setTab] = useState('all'); const [query, setQuery] = useState(''); const [limit, setLimit] = useState(50); const [kind, setKind] = useState('all');
+  useEffect(() => setLimit(50), [tab, query, range.from, range.to, kind]);
   const needle = normalizeText(query.trim());
-  const items = useMemo(() => (data?.items || []).filter(x => x.status !== 'cancelled' && (tab === 'all' || x.status === tab) && (!needle || normalizeText(`${x.buyer} ${x.ref} ${x.items.join(' ')}`).includes(needle))), [data, tab, needle]);
-  const exportCsv = () => downloadCsv(`recebimentos-ml-${range.from}-a-${range.to}.csv`, ['Data da venda', 'Venda ML', 'Comprador', 'Itens', 'Bruto', 'Tarifas', 'Líquido', 'Liberação', 'Situação'],
-    items.map(x => [csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), csvMoney(x.fees), csvMoney(x.net), csvDate(x.release_at), x.status === 'released' ? 'Liberado' : 'A liberar']));
+  const items = useMemo(() => (data?.items || []).filter(x => x.status !== 'cancelled' && (tab === 'all' || x.status === tab) && (kind === 'all' || (x.kind || 'sale') === kind) && (!needle || normalizeText(`${x.buyer} ${x.ref} ${x.items.join(' ')}`).includes(needle))), [data, tab, needle, kind]);
+  const exportCsv = () => downloadCsv(`recebimentos-mercado-pago-${range.from}-a-${range.to}.csv`, ['Tipo', 'Data da operação', 'Referência', 'Comprador', 'Itens', 'Bruto', 'Deduções totais', 'Líquido', 'Liberação', 'Situação'],
+    items.map(x => [x.kind === 'freight_credit' ? 'Crédito de frete' : 'Venda', csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), x.deductions == null ? '' : csvMoney(x.deductions), x.net === null ? '' : csvMoney(x.net), csvDate(x.release_at), x.status === 'released' ? 'Liberado' : 'A liberar']));
   const today = isoDate(new Date());
+  const spDateTime = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const indicators = [
-    ['Já liberado', t?.released, '#2cba83', t ? countLabel(t.released_count, 'venda', 'vendas') : ' ', 'Valor líquido das vendas do período que o Mercado Pago já liberou: o dinheiro já está disponível na conta.', CircleCheck],
-    ['A liberar', t?.pending, '#e0a100', t ? countLabel(t.pending_count, 'venda', 'vendas') : ' ', 'Valor líquido das vendas do período que ainda está retido no Mercado Pago, esperando a data de liberação.', Clock3],
-    ['Total a liberar', all?.amount, '#009fe3', all ? countLabel(all.count, 'venda', 'vendas') : ' ', 'Tudo o que ainda vai ser liberado, de vendas de qualquer data, não só do período escolhido.', Hourglass],
+    ['Saldo líquido da conta', bank?.amount, '#2cba83', bank?.as_of ? `Extrato solicitado em ${spDateTime(bank.as_of)}${bank.stale ? ' · Desatualizado' : ''}` : 'Aguardando extrato oficial', 'Saldo disponível na conta Mercado Pago após as movimentações registradas no extrato, incluindo saques, débitos e compensações. Valores ainda a liberar e dívidas futuras ficam separados. Este é um retrato do extrato, atualizado periodicamente.', CircleCheck],
+    ['A liberar', t?.pending, '#e0a100', t ? countLabel(t.pending_count, 'operação', 'operações') : ' ', 'Valor líquido das vendas e créditos de frete do período aguardando liberação pelo Mercado Pago.', Clock3],
+    ['A liberar no relatório', all?.amount, '#009fe3', all ? countLabel(all.count, 'operação', 'operações') : ' ', 'Soma das vendas e créditos de frete importados que ainda aguardam liberação, de qualquer data. Outros ajustes da conta podem fazer o a receber do Mercado Pago diferir deste relatório.', Hourglass],
     ['Libera em 7 dias', all?.next_7_days, '#8170ff', all?.next_at ? `Próxima em ${shortDate(all.next_at)}` : 'Nada agendado', 'Quanto do total a liberar tem liberação prevista para os próximos 7 dias.', CalendarClock],
   ];
   return <>
-    <section className="page-heading"><div><h1><PageIcon name="Recebimentos"/>Recebimentos<Info>O dinheiro de cada venda do Mercado Livre no Mercado Pago. Liberado é o que já está disponível na conta; a liberar ainda está retido, com a data prevista de liberação (em vermelho quando a data já passou). Os valores são líquidos, depois das tarifas. O período filtra pela data da venda.</Info></h1></div></section>
+    <section className="page-heading"><div><h1><PageIcon name="Recebimentos"/>Recebimentos<Info>Vendas e créditos de frete recebidos do Mercado Pago. O período usa a data da venda ou da aprovação do crédito. O saldo líquido da conta vem do extrato oficial, com a data da consulta. O histórico de recebimentos liberados aparece separado. Use o filtro Créditos de frete para separar essas operações. Valores sem líquido confirmado ficam fora dos totais.</Info></h1></div></section>
     <div className="section-bar products-bar"><div className="period-picker"><PeriodPicker period={period} />{!data && !res.error && <RefreshCw className="spin period-loading" size={16} />}</div></div>
     {res.error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{res.error}</div>}
     {data && !data.ml_connected && <div className="profit-alerts"><button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: os recebimentos aparecem depois da conexão. Conectar</button></div>}
+    {(t?.unconfirmed_count > 0 || all?.unconfirmed_count > 0) && <div className="source-alert" role="status">Há recebimentos sem líquido confirmado pelo Mercado Pago. Eles aparecem como “A confirmar” e não entram nos totais.</div>}
     <section className="seller-indicators" aria-label="Resumo dos recebimentos">{indicators.map(([label, value, color, note, help, icon]) => <article key={label} style={{ '--indicator-color': color }}>
-      <Info align="right">{help}</Info><IconBox icon={icon} tone={color} /><span>{label}</span><strong>{data ? <CountUp value={value || 0} /> : '—'}</strong><small>{note}</small></article>)}</section>
+      <Info align="right">{help}</Info><IconBox icon={icon} tone={color} /><span>{label}</span><strong>{data ? (value == null ? 'Não disponível' : <CountUp value={value} />) : '—'}</strong><small>{note}</small></article>)}</section>
+    {bank && <section className="panel" style={{ padding: '20px', marginBottom: '20px' }} aria-label="Saldo e movimentações da conta">
+      <h2 style={{ fontSize: '16px', margin: '0 0 8px' }}>Saldo e movimentações da conta</h2>
+      {bank.missing_accounts > 0 && <p className="source-alert" role="status">{bank.accounts?.length ? 'Falta confirmar o saldo de uma ou mais contas selecionadas. Selecione uma empresa para consultar seu extrato individual.' : 'O saldo será exibido quando o extrato oficial completo estiver disponível.'}</p>}
+      <p style={{ fontSize: '13px', color: 'var(--muted,#737680)', margin: '8px 0 16px' }}>Dívida em aberto no Mercado Livre: valor ainda não confirmado. Ela pode comprometer liberações futuras. Débitos já registrados no extrato já estão incluídos no saldo acima.</p>
+      {(bank.accounts || []).map(account => <div key={account.company_id} style={{ marginTop: '16px' }}>
+        <p><b>{(companies || []).find(c => String(c.id) === String(account.company_id))?.name || 'Conta Mercado Pago'}</b> · Extrato solicitado em {spDateTime(account.as_of)}{account.stale ? ' · Desatualizado' : ''}</p>
+        <p style={{ fontSize: '12px', color: 'var(--muted,#737680)' }}>Movimentações desde {new Date(account.period_from).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. Reservas e estornos podem se compensar: o efeito no saldo é a diferença entre entradas e saídas.</p>
+        <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', fontSize: '13px' }}>
+          <thead><tr>{['Movimentação', 'Entradas', 'Saídas', 'Efeito no saldo'].map(label => <th key={label} style={{ textAlign: 'left', padding: '10px 8px' }}>{label}</th>)}</tr></thead>
+          <tbody>{(account.groups || []).map(group => <tr key={group.description}>{[group.label, BRL.format(Number(group.credit)), BRL.format(Number(group.debit)), BRL.format(Number(group.net))].map((cell, i) => <td key={i} style={{ padding: '10px 8px' }}>{cell}</td>)}</tr>)}</tbody>
+        </table></div>
+      </div>)}
+      <p style={{ fontSize: '13px', margin: '16px 0 0' }}>Histórico de recebimentos já liberados no período: <b>{BRL.format(t?.released || 0)}</b>. Esse histórico não é o saldo disponível.</p>
+    </section>}
+    {t?.report_adjustment_count > 0 && <div className="source-alert" role="status">{t.report_adjustment_count} recebimento(s) atualizados pelo relatório oficial do Mercado Pago: {BRL.format(t.report_adjustment)} em ajustes confirmados. Confira o detalhamento nas linhas abaixo.</div>}
+    {t?.shipping_count > 0 && <div className="channel-chips"><div><strong>Créditos de frete no período</strong><span>{countLabel(t.shipping_count, 'crédito', 'créditos')}</span><b>{BRL.format(t.shipping_pending || 0)} a liberar · {BRL.format(t.shipping_released || 0)} já liberados</b></div></div>}
     <section className="panel products-panel">
       <div className="day-toolbar">
         <div className="tabs">{[['all', 'Todas'], ['pending', 'A liberar'], ['released', 'Liberadas']].map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
-        <label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar comprador, venda ou produto..." /></label>
+        <div className="tabs" role="group" aria-label="Tipo de recebimento">{[['all', 'Todos os tipos'], ['sale', 'Vendas'], ['freight_credit', 'Créditos de frete']].map(([id, label]) => <button key={id} type="button" className={kind === id ? 'active' : ''} aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}</div>
+        <label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar venda, crédito de frete ou referência..." /></label>
         <button className="export" onClick={exportCsv} disabled={!data}><Download size={15} /> Excel</button>
       </div>
       {!data && !res.error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Buscando recebimentos...</div>
       : <div className="table-wrap"><table className="products-table receivables-table">
-        <thead><tr><th>VENDA</th><th>BRUTO</th><th>TARIFAS</th><th>LÍQUIDO</th><th>LIBERAÇÃO</th></tr></thead>
+        <thead><tr><th>OPERAÇÃO</th><th>BRUTO</th><th>DEDUÇÕES</th><th>LÍQUIDO</th><th>LIBERAÇÃO</th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => <tr key={x.payment_id}>
           <td><div className="thumb-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.items[0] ? `${x.items[0]}${x.items.length > 1 ? ` + ${countLabel(x.items.length - 1, 'item', 'itens')}` : ''}` : `Venda #${x.ref}`}</strong><small>{shortDate(x.sold_at)} · {x.buyer || 'Comprador'} · #{x.ref}</small></div></div></td>
           <td className="num">{BRL.format(x.gross)}</td>
-          <td className="num">{BRL.format(-x.fees)}</td>
-          <td className="num"><b>{BRL.format(x.net)}</b></td>
+          <td className="num">{x.deductions == null ? 'A confirmar' : BRL.format(-x.deductions)}</td>
+          <td className="num"><b>{x.net === null ? 'A confirmar' : BRL.format(x.net)}</b>{x.net_source === 'official_report' && <small>Ajuste do relatório: {BRL.format(x.report_adjustment)}</small>}</td>
           <td>{x.status === 'released' ? <span className="status">Liberado{x.release_at ? ` em ${shortDate(x.release_at)}` : ''}</span>
             : <span className={`status ${x.release_at && String(x.release_at).slice(0, 10) < today ? 'vencido' : 'a-conciliar'}`}>{x.release_at ? `Libera em ${shortDate(x.release_at)}` : 'Sem data prevista'}</span>}</td>
         </tr>)}</tbody></table>
-        {data && items.length === 0 && <div className="empty-row">{needle || tab !== 'all' ? 'Nada encontrado com esse filtro.' : 'Nenhuma venda com pagamento neste período.'}</div>}
+        {data && items.length === 0 && <div className="empty-row">{needle || tab !== 'all' ? 'Nada encontrado com esse filtro.' : 'Nenhuma operação neste período.'}</div>}
         {items.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, items.length - limit)} de {items.length - limit} <ChevronDown size={17} /></button>}
       </div>}
     </section>

@@ -1,0 +1,256 @@
+/* TudoPraPet Hub: visual layer over the published React application. */
+:root {
+  --bg: #f4f6f9;
+  --hub-shadow: 0 3px 18px rgb(15 30 61 / 4%);
+  --hub-shadow-raised: 0 10px 28px rgb(15 30 61 / 8%);
+  --hub-radius: 22px;
+  --hub-ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+body { font-size: 16px; text-rendering: optimizeLegibility; }
+::selection { background: var(--accent-soft-2); color: var(--ink); }
+button, input, select, a { -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 4px;
+}
+.hub-skip-link {
+  position: fixed; top: 12px; left: 12px; z-index: 100;
+  padding: 12px 18px; border-radius: 12px;
+  background: var(--surface); color: var(--accent-text);
+  font-weight: 700; text-decoration: none; transform: translateY(-180%);
+}
+.hub-skip-link:focus { transform: none; box-shadow: var(--hub-shadow-raised); }
+main:focus { outline: none; }
+
+/* Circular company and platform logos, without the previous colored ring. */
+.logo-mark, .side-head .logo-mark,
+.company-symbol, .company-symbol.sm, .company-symbol.lg,
+img.company-symbol.photo, .source-logo, .source-brand-logo,
+.integration-logo, .integration i, .source-brand {
+  border: 0; border-radius: 50%; box-shadow: none;
+}
+img.company-symbol.photo { object-fit: cover; }
+.source-logo, .source-brand-logo, .integration-logo { object-fit: contain; }
+.company-stack .company-symbol + .company-symbol,
+.company-stack img.company-symbol + .company-symbol,
+.company-stack .company-symbol + img.company-symbol { outline: 2px solid var(--surface); }
+.side-head .company-symbol.lg, .side-head .logo-mark { width: 40px; height: 40px; }
+.source-picker-button .company-symbol:not(.sm) { width: 36px; height: 36px; }
+.integration-card .company-symbol.lg { width: 48px; height: 48px; font-size: 15px; }
+
+/* Frame-free shell, with consistent spacing across the header and navigation. */
+.sidebar { border: 0; box-shadow: none; }
+.side-head { height: 84px; padding: 0 22px; border: 0; }
+.side-head .logo { gap: 12px; min-width: 0; }
+.side-head .logo > div { min-width: 0; }
+.side-head .logo strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.side-head .logo span { font-size: 11px; margin-top: 4px; letter-spacing: .09em; }
+.sidebar nav { padding-top: 16px; scrollbar-width: thin; }
+.nav-title { margin-bottom: 8px; font-size: 11px; letter-spacing: .12em; opacity: .72; }
+.nav-title.space { margin-top: 24px; }
+.sidebar nav button, .side-bottom > button {
+  min-height: 44px; height: 44px; border-radius: 13px; gap: 12px;
+  font-size: 14px; transition: background-color .2s, color .2s;
+}
+.sidebar nav button svg, .side-bottom > button svg { flex-shrink: 0; }
+.sidebar nav button.active { font-weight: 800; }
+.nav-mark { border-radius: 13px; }
+.side-bottom { border: 0; padding: 14px 12px 20px; }
+.user { gap: 11px; padding: 14px 12px 0; }
+.user > div { width: 38px; height: 38px; flex-shrink: 0; }
+.user span { min-width: 0; }
+.user strong, .user small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user small { font-size: 12px; }
+.main > header {
+  height: 84px; padding: 0 36px; border: 0;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+main { padding: 28px 36px 60px; }
+.page-heading { align-items: center; gap: 20px; margin-bottom: 28px; }
+.page-heading h1 { font-size: clamp(25px, 2.4vw, 32px); line-height: 1.25; letter-spacing: -.035em; }
+.page-heading p { color: var(--muted); font-size: 12px; letter-spacing: .1em; }
+.subtitle { color: var(--muted); font-size: 14px; line-height: 1.65; }
+.icon-box.title { width: 46px; height: 46px; border-radius: 16px; margin-right: 14px; }
+
+/* Surfaces use spacing and soft shadows instead of outlines. */
+main .panel, main .metric, main .day-stat, main .summary-strip,
+main .seller-indicators article, main .abc-card,
+main .channel-chips > div, main .chart-chips > * {
+  border: 0 !important;
+  border-radius: var(--hub-radius);
+  box-shadow: var(--hub-shadow);
+}
+.metrics, .seller-indicators, .abc-cards, .dashboard-grid, .platform-dashboard,
+.integration-cards, .dre-grid { gap: 20px; }
+.metrics, .seller-indicators, .abc-cards { margin-bottom: 24px; }
+.seller-indicators article { text-align: left; padding: 24px; }
+.seller-indicators .icon-box { margin: 0 0 16px; width: 42px; height: 42px; border-radius: 14px; }
+.seller-indicators article > span:not(.icon-box):not(.info) { color: var(--muted); font-size: 14px; }
+.seller-indicators strong { margin: 8px 0 6px; line-height: 1.2; letter-spacing: -.045em; }
+.seller-indicators small { font-size: 12px; line-height: 1.5; }
+.metric { padding: 24px; }
+.metric p, .metric-top { font-size: 14px; }
+.metric > strong { font-size: 28px; letter-spacing: -.035em; }
+.metric p, .metric-top, .seller-indicators small { color: var(--muted); }
+.abc-card h2 { color: var(--abc-color); }
+.abc-card > small { font-size: 13px; }
+.cash-panel, .conciliation, .list-panel, .bill-card, .platform-summary,
+.full-list, .dre-panel { padding: 26px; }
+.panel-head h2, .dre-panel h2, .seller-chart-heading h2 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.panel-head p, .seller-chart-heading p, .chart-subtitle { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.seller-chart-heading { padding: 24px 26px 10px; }
+.finance-chart { padding: 8px 22px 20px; }
+.finance-chart-tools { gap: 16px; margin-bottom: 20px; }
+.finance-legend button { min-height: 36px; font-size: 13px; }
+.finance-legend i { width: 8px; height: 8px; }
+.finance-grid { stroke: #edf0f5; }
+.finance-line { stroke-width: 2.5px; }
+.finance-chart-note, .seller-chart-footer span:last-child { font-size: 12px; line-height: 1.6; }
+.seller-chart-footer { padding: 16px 26px; background: #fafbfd; border: 0; font-size: 13px; gap: 10px 20px; }
+.flow-title, .flow-toolbar, .result-card, .day-toolbar { border: 0; }
+.flow-title { padding: 24px 26px; }
+.flow-toolbar, .day-toolbar { padding: 16px 22px; gap: 12px; }
+.result-card { padding: 28px; }
+.chart-chips > * { background: #f6f8fb; padding: 12px 16px; }
+.summary-strip > div { border-color: #f0f3f7; padding: 22px 24px; }
+.summary-strip strong, td.num, .money-value, .compare-row > strong,
+.seller-indicators strong { font-variant-numeric: tabular-nums; }
+
+/* Tactile, quiet controls; visible keyboard focus remains independent. */
+.primary, .sync-btn {
+  min-height: 44px; height: 44px; border-radius: 13px; padding: 0 18px;
+  font-size: 14px; font-weight: 800;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--button) 16%, transparent);
+}
+.secondary, button.secondary, .period, .export, .icon-btn, .day-search,
+.flow-mode, .flow-group, .finance-chart-mode, .month-picker span,
+header .source-picker-button { border: 0; background: var(--surface); box-shadow: none; }
+button.secondary, .period, .export { min-height: 40px; border-radius: 12px; }
+.icon-btn, .menu-btn { min-width: 40px; min-height: 40px; border-radius: 12px; color: var(--on-surface); }
+header .source-picker { min-width: 0; }
+header .source-picker-button {
+  min-width: 260px; min-height: 54px; padding: 7px 14px 7px 9px;
+  border-radius: 16px; gap: 12px; box-shadow: var(--hub-shadow);
+}
+.source-picker-text small { font-size: 11px; letter-spacing: .08em; }
+.source-picker-text strong { line-height: 1.4; }
+.source-menu { border: 0; border-radius: 18px; padding: 8px; box-shadow: 0 16px 48px rgb(15 30 61 / 14%); }
+.source-menu button { padding: 12px; border-radius: 12px; }
+.source-menu button small { font-size: 12px; }
+.flow-mode, .flow-group, .finance-chart-mode, .tabs { padding: 4px; background: #f3f5f8; border-radius: 13px; gap: 3px; }
+.flow-mode button, .flow-group button, .finance-chart-mode button, .tabs button {
+  min-height: 34px; padding: 7px 12px; border-radius: 10px; font-size: 13px;
+}
+.tabs button.active, .flow-mode button.active, .flow-group button.active,
+.finance-chart-mode button[aria-pressed=true] {
+  color: var(--accent-text); background: #fff; box-shadow: 0 2px 5px rgb(15 30 61 / 5%); font-weight: 800;
+}
+.day-search { min-height: 42px; border-radius: 12px; background: #f4f6f9; }
+.day-search input { background: transparent; font-size: 14px; }
+.day-search:focus-within { box-shadow: 0 0 0 3px var(--accent-soft-2); }
+.product-form input, .expense-form input, .tax-form input,
+.product-form select, .expense-form select, .date-range input,
+.login-card form input, .link-actions input {
+  border: 0; background: #f3f5f8; border-radius: 12px; min-height: 42px; color: var(--ink);
+}
+.month-picker button { width: 40px; height: 40px; background: var(--accent-soft); border-radius: 12px; }
+.month-picker span { min-height: 40px; border-radius: 12px; }
+.date-range label { font-size: 13px; }
+
+/* Dense information stays readable, with separators inside tables only. */
+.table-wrap, .table-scroll, .finance-scroll, .summary-strip {
+  scrollbar-width: thin; scrollbar-color: #cbd3de transparent;
+}
+th { padding-top: 14px; padding-bottom: 14px; background: #fafbfd; border: 0; color: #64748b; font-size: 12px; letter-spacing: .055em; }
+td { padding-top: 16px; padding-bottom: 16px; border-bottom-color: #f0f3f7; color: #475569; font-size: 14px; }
+td strong, .products-table td strong { font-size: 14px; }
+td small { font-size: 12px; color: var(--muted); }
+tbody tr { transition: background-color .18s; }
+tbody tr:hover { background: #f7f9fc; }
+tbody tr:last-child td { border-bottom: 0; }
+.status { border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700; }
+.row-thumb, .listing-cell img, .listing-thumb { border: 0; background: #f5f7fa; border-radius: 12px; }
+.integration-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.integration-card { padding: 26px; gap: 16px; flex-wrap: wrap; }
+.integration-card .grow { min-width: 150px; }
+.integration-card h2 { font-size: 17px; font-weight: 800; }
+.integration-card p { font-size: 14px; }
+.integration-card > .primary, .integration-card > .secondary { align-self: center; }
+.source-alert, .reconcile-banner, .warning-box, .offline-box, .flow-refreshing { border: 0; }
+.source-alert { padding: 14px 16px; border-radius: 14px; line-height: 1.6; }
+.source-alert svg { flex-shrink: 0; }
+.info-tip, .finance-tooltip { border: 0; border-radius: 16px; box-shadow: 0 12px 36px rgb(15 30 61 / 12%); }
+.info-btn { min-width: 28px; min-height: 28px; }
+.finance-tooltip { padding: 16px; font-size: 13px; }
+.finance-tooltip b { font-size: 13px; }
+.toast { border-radius: 16px; padding: 15px 20px; box-shadow: var(--hub-shadow-raised); }
+
+/* Login shares the same typography, surfaces and rounded logo treatment. */
+.login-page { background: radial-gradient(ellipse at 50% 0%, var(--accent-soft), transparent 65%), var(--bg); }
+.login-card { padding: 36px; border-radius: 28px; box-shadow: 0 20px 70px rgb(15 30 61 / 8%); }
+.login-card .logo-mark { width: 44px; height: 44px; }
+.login-copy { margin: 32px 0 26px; }
+.login-copy h1 { font-size: 28px; font-weight: 800; letter-spacing: -.035em; }
+.login-card form input { min-height: 48px; padding: 0 14px; font-size: 16px; }
+.login-card form label { font-size: 14px; margin-bottom: 18px; }
+.login-card form .primary { min-height: 48px; margin-top: 24px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .seller-indicators article:hover, .abc-card:hover, .metric:hover { transform: translateY(-2px); box-shadow: var(--hub-shadow-raised); }
+  .primary:hover:not(:disabled), .sync-btn:hover:not(:disabled) { filter: brightness(.95); transform: translateY(-1px); }
+  .source-menu button:hover { background: var(--accent-soft); }
+  .company-symbol, .logo-mark { transition: filter .2s; }
+  .source-picker-button:hover .company-symbol, .side-head .logo:hover .company-symbol { filter: brightness(1.04); }
+}
+@media (max-width: 1100px) {
+  .main > header { padding-right: 24px; padding-left: 24px; }
+  main { padding-right: 24px; padding-left: 24px; }
+  .seller-indicators article { padding: 22px; }
+}
+@media (max-width: 760px) {
+  :root { --hub-radius: 18px; }
+  .main > header { height: 76px; gap: 8px; padding: 0 16px; }
+  .main > header .source-picker { flex: 1; min-width: 0; width: auto; }
+  header .source-picker-button { width: 100%; min-width: 0; min-height: 48px; gap: 8px; padding-right: 10px; border-radius: 14px; }
+  header .source-picker-button strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  header .source-picker-button .source-picker-text { overflow: hidden; }
+  header .source-picker-button .company-symbol:not(.sm) { width: 30px; height: 30px; }
+  .source-menu { width: min(340px, calc(100vw - 32px)); left: 0; right: auto; }
+  .source-picker-button > svg { flex-shrink: 0; }
+  .menu-btn { margin-right: 0; flex-shrink: 0; }
+  .header-actions { flex-shrink: 0; margin-left: 0; gap: 6px; }
+  .header-actions .sync-btn { width: 40px; min-height: 40px; height: 40px; padding: 0; justify-content: center; }
+  main { padding: 24px 16px 40px; }
+  .page-heading { align-items: flex-start; flex-wrap: wrap; margin-bottom: 24px; }
+  .page-heading h1 { font-size: 25px; }
+  .icon-box.title { width: 40px; height: 40px; margin-right: 10px; border-radius: 13px; }
+  .seller-indicators, .metrics, .abc-cards, .dashboard-grid { gap: 12px; }
+  .seller-indicators article { padding: 18px 16px; }
+  .seller-indicators .icon-box { width: 36px; height: 36px; margin-bottom: 12px; border-radius: 12px; }
+  .seller-indicators strong { font-size: clamp(20px, 4.5vw, 26px); }
+  .seller-indicators small { font-size: 12px; }
+  .seller-indicators article > span:not(.icon-box):not(.info) { font-size: 13px; }
+  .cash-panel, .conciliation, .list-panel, .bill-card, .platform-summary, .full-list,
+  .dre-panel, .integration-card { padding: 20px; }
+  .seller-chart-heading, .chart-head { padding: 20px 18px 8px; }
+  .finance-chart { padding: 8px 12px 16px; }
+  .finance-legend { gap: 2px 12px; }
+  .finance-legend button { font-size: 12px; }
+  .finance-chart-tools { gap: 10px; margin-bottom: 12px; }
+  .seller-chart-footer { padding: 14px 18px; }
+  .flow-toolbar, .day-toolbar { padding: 14px; }
+  .result-card { padding: 22px 18px; }
+  .summary-strip > div { padding: 18px; }
+  .login-card { padding: 28px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .panel, .metric, .seller-indicators article, .abc-card,
+  .primary, .sync-btn, .source-menu, .info-tip, tbody tr { transition: none; }
+  .products-table tbody tr, .info-tip, .toast { animation: none; }
+  .seller-indicators article:hover, .abc-card:hover, .metric:hover,
+  .primary:hover:not(:disabled), .sync-btn:hover:not(:disabled) { transform: none; }
+}

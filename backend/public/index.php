@@ -56,6 +56,7 @@ try {
         if($path==='/ml/receivables'&&$method==='GET') Http::json(HubRepository::mlReceivables($from,$to,$companies));
         if($path==='/ml/full'&&$method==='GET') Http::json(HubRepository::fullInventory($companies));
         if($path==='/ml/listings'&&$method==='GET') Http::json(HubRepository::mlListings($companies));
+        if($path==='/mp/reconciliation'&&$method==='GET') Http::json(MpAccountReports::summary($companies));
         if($path==='/dre'&&$method==='GET') Http::json(HubRepository::dre((string)($_GET['month']??date('Y-m')),$companies));
         if($path==='/hub-products'&&$method==='GET') Http::json(['items'=>HubRepository::hubProducts($companies)]);
         if($path==='/hub-products/search'&&$method==='GET') Http::json(['items'=>HubRepository::searchHubProducts(mb_substr((string)($_GET['q']??''),0,100),$companies)]);
