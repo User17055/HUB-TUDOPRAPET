@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // php backend/tests/profit_test.php — sai com erro se algum cálculo mudar.
-require __DIR__ . '/../app/Profit.php';
+require $argv[1] ?? __DIR__ . '/../app/Profit.php';
 // assert() não serve: em produção o PHP vem com zend.assertions=-1 e as asserções nem rodam.
 function check(bool $ok): void { if (!$ok) { fwrite(STDERR, 'FALHOU na linha ' . debug_backtrace()[0]['line'] . PHP_EOL); exit(1); } }
 
@@ -26,14 +26,14 @@ check(count($sales) === 3);                                         // cancelado
 $r = Profit::compute($sales, 10.0);
 $s = array_column($r['sales'], null, 'id');
 check($s['2000018734687236']['revenue'] === 473.97 && $s['2000018734687236']['fee'] === 82.95 && $s['2000018734687236']['shipping'] === 57.15);
-check($s['2000018734687236']['cost'] === 333.0 && $s['2000018734687236']['tax'] === 47.40 && $s['2000018734687236']['channel'] === 'Full');
-check($s['2000018734687236']['profit'] === round(473.97 - 82.95 - 57.15 - 333 - 47.40, 2));
-// Pacote: 40 + 70 de produtos, tarifas 5 + 9, frete 20 uma vez só, imposto sobre produtos + frete do comprador; kit = 2 × 10,56 de custo.
+check($s['2000018734687236']['cost'] === 333.0 && $s['2000018734687236']['tax'] === 0.09 && $s['2000018734687236']['channel'] === 'Full');
+check($s['2000018734687236']['profit_before_tax'] === 0.87 && $s['2000018734687236']['profit'] === 0.78);
+// Pacote: receita 110 − custo 31,68 − tarifas 14 − frete 20 = lucro de 44,32; imposto de 10% = 4,43.
 check($s['P1']['revenue'] === 110.0 && $s['P1']['fee'] === 14.0 && $s['P1']['shipping'] === 20.0 && $s['P1']['freight'] === 9.99);
-check($s['P1']['cost'] === round(10.56 + 2 * 10.56, 2) && $s['P1']['tax'] === 12.0 && $s['P1']['channel'] === 'Coleta / agência');
+check($s['P1']['cost'] === round(10.56 + 2 * 10.56, 2) && $s['P1']['tax'] === 4.43 && $s['P1']['profit_before_tax'] === 44.32 && $s['P1']['channel'] === 'Coleta / agência');
 // Tags do ML: tipo do anúncio, catálogo, cupom e carrinho; tags internas (paid) não aparecem.
 check($s['P1']['tags'] === ['Clássico', 'Catálogo', 'Cupom/desconto', 'Premium', 'Carrinho (2 pedidos)'] && $s['2000018734687236']['tags'] === ['Premium']);
-check($s['D']['ml_pending'] === true && $s['D']['missing_cost'] === 1 && $s['D']['channel'] === 'Envio não informado');
+check($s['D']['ml_pending'] === true && $s['D']['missing_cost'] === 1 && $s['D']['tax'] === 4.4 && $s['D']['channel'] === 'Envio não informado');
 // Por produto: o Ômega soma o anúncio avulso (1 un.) e o kit (2 un.).
 $p = array_column($r['products'], null, 'name');
 check($p['Ômega 500']['units'] === 3.0 && $p['Ômega 500']['revenue'] === 110.0 && $p['Ômega 500']['orders'] === 2);
@@ -51,18 +51,45 @@ $two = Profit::compute([
     ['id' => 'Y', 'company_id' => 2, 'tax_rate' => 4.0, 'sold_at' => null, 'customer' => null, 'ref' => 'Y', 'channel' => 'Full', 'fee' => 0.0, 'shipping' => 0.0, 'freight' => 0.0, 'pending' => false, 'lines' => [['key' => 'p:1', 'code' => 'A', 'name' => 'A', 'qty' => 1.0, 'value' => 100.0, 'unit_cost' => 40.0]]],
 ], 0.0);
 $byId = array_column($two['sales'], null, 'id');
-check($byId['X']['tax'] === 10.0 && $byId['Y']['tax'] === 4.0 && $byId['X']['company_id'] === 1 && $two['products'][0]['companies'] === [1, 2] && $two['products'][0]['units'] === 2.0);
+check($byId['X']['tax'] === 6.0 && $byId['Y']['tax'] === 2.4 && $byId['X']['company_id'] === 1 && $two['products'][0]['companies'] === [1, 2] && $two['products'][0]['units'] === 2.0);
 
-// Lucro Real: PIS/COFINS (9,25%) se o produto não é monofásico, ICMS (18%) se ele paga ICMS; anúncio sem produto paga os dois.
-// Frete do comprador (60) dividido pelo valor: base de cada item = 100 + 20. A monofásico: 18%; B com ST: 9,25%; C sem produto: 27,25%.
+// Regra gerencial do Hub: alíquotas conforme as marcações, sobre o lucro de 60 por produto.
+// Frete do comprador (60) não altera a base. A monofásico: 18%; B com ST: 9,25%; C sem marcações: 27,25%.
 $line = fn(string $k, ?bool $mono, ?bool $icms) => ['key' => $k, 'code' => $k, 'name' => $k, 'qty' => 1.0, 'value' => 100.0, 'unit_cost' => 40.0]
     + array_filter(['monofasico' => $mono, 'icms' => $icms], fn($v) => $v !== null);
 $sale = ['id' => 'R', 'tax_rate' => 12.0, 'sold_at' => null, 'customer' => null, 'ref' => 'R', 'channel' => 'Full', 'fee' => 0.0, 'shipping' => 0.0, 'freight' => 60.0, 'pending' => false,
     'lines' => [$line('A', true, true), $line('B', false, false), $line('C', null, null)]];
 $real = Profit::compute([$sale + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]]], 0.0);
 $byName = array_column($real['products'], null, 'name');
-check($real['sales'][0]['tax'] === 65.4 && $byName['A']['tax'] === 21.6 && $byName['B']['tax'] === 11.1 && $byName['C']['tax'] === 32.7 && $byName['A']['profit'] === 38.4);
-check(Profit::compute([$sale], 0.0)['sales'][0]['tax'] === 43.2);           // Simples: 12% sobre 360, marcações do produto ignoradas
+check($real['sales'][0]['tax'] === 32.7 && $byName['A']['tax'] === 10.8 && $byName['B']['tax'] === 5.55 && $byName['C']['tax'] === 16.35 && $byName['A']['profit'] === 49.2);
+check(Profit::compute([$sale], 0.0)['sales'][0]['tax'] === 21.6);           // Alíquota fixa de 12% sobre lucro de 180.
+// Preço maior aumenta o lucro tributado; custo maior reduz a base. Frete do comprador não é receita do vendedor.
+$repriced = array_replace($sale, ['freight' => 200.0, 'lines' => array_map(fn($l) => array_replace($l, ['value' => 900.0]), $sale['lines'])]);
+check(Profit::compute([$repriced], 0.0)['sales'][0]['tax'] === 309.6);
+check(Profit::compute([$repriced + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]]], 0.0)['sales'][0]['tax'] === 468.7);
+check(Profit::compute([array_replace($sale,['freight'=>500.0])],0.0)['sales'][0]['tax'] === 21.6);
+$recosted = array_replace($sale, ['lines' => array_map(fn($l) => array_replace($l, ['unit_cost' => 80.0]), $sale['lines'])]);
+check(Profit::compute([$recosted], 0.0)['sales'][0]['tax'] === 7.2);
+$missingCost = array_replace($sale, ['lines' => [array_replace($line('M', false, true), ['unit_cost' => null])]]);
+$missingReal = Profit::compute([$missingCost + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]]], 0.0);
+check($missingReal['sales'][0]['tax'] === 27.25 && $missingReal['sales'][0]['missing_cost'] === 1);
+
+// Tarifa e frete do vendedor reduzem o lucro antes do imposto. Equilíbrio e prejuízo não geram imposto.
+$fees = Profit::compute([array_replace($sale,['fee'=>30.0,'shipping'=>15.0])],0.0)['sales'][0];
+check($fees['profit_before_tax'] === 135.0 && $fees['tax_base'] === 135.0 && $fees['tax'] === 16.2 && $fees['profit'] === 118.8);
+foreach([180.0,200.0] as $fee){
+    $loss=Profit::compute([array_replace($sale,['fee'=>$fee])],0.0)['sales'][0];
+    check($loss['profit_before_tax'] === 180.0-$fee && $loss['tax_base'] === 0.0 && $loss['tax'] === 0.0 && $loss['profit'] === 180.0-$fee);
+}
+// O ICMS compensa débito/crédito mesmo quando tarifas causam prejuízo em outro componente.
+$mixed=array_replace($sale,['fee'=>20.0,'shipping'=>20.0,'lines'=>[
+    array_replace($line('A',true,true),['unit_cost'=>20.0]),array_replace($line('B',false,false),['unit_cost'=>120.0])
+]]);
+$mixedResult=Profit::compute([$mixed+['lucro_real'=>['pis_cofins'=>9.25,'icms'=>18.0]]],0.0);
+$mixedProducts=array_column($mixedResult['products'],null,'name');
+check($mixedResult['sales'][0]['profit_before_tax'] === 20.0 && $mixedResult['sales'][0]['tax'] === 14.4);
+check($mixedProducts['A']['tax_base'] === 20.0 && $mixedProducts['B']['tax_base'] === 0.0 && $mixedProducts['B']['tax'] === 0.0);
+check($mixedResult['totals']['tax_base'] === 20.0 && $mixedResult['totals']['profit_before_tax'] === 20.0);
 // As marcações do produto vinculado chegam na linha da venda.
 $l = Profit::mlSales([$orders[0]], $shipments, ['MLB1|' => [['product_id' => '10', 'name' => 'Bravecto 250', 'sku' => 'BRAVEC2501', 'cost' => 111.0, 'monofasico' => true, 'icms' => false, 'units' => 1.0]]], [])[0]['lines'][0];
 check($l['monofasico'] === true && $l['icms'] === false);
@@ -77,9 +104,9 @@ check(count($kitLines) === 2 && $kitLines[0]['value'] === 180.0 && $kitLines[1][
 $k = Profit::compute(Profit::mlSales([$kitOrder], $shipments, $kit, []), 0.0) ;
 $kp = array_column($k['products'], null, 'name');
 check($k['sales'][0]['revenue'] === 300.0 && $k['sales'][0]['cost'] === 150.0 && $kp['A']['cost'] === 90.0 && $kp['B']['cost'] === 60.0 && $kp['B']['units'] === 6.0);
-// Imposto do kit por produto (Lucro Real 9,25% + 18%): A monofásico → só ICMS sobre 180; B com ST → só PIS/COFINS sobre 120.
+// Kit: A compensa ICMS de 180 na venda e 90 na compra; o frete não reduz esse débito. B mantém sua regra de PIS/COFINS.
 $kr = Profit::compute(array_map(fn($s) => $s + ['lucro_real' => ['pis_cofins' => 9.25, 'icms' => 18.0]], Profit::mlSales([$kitOrder], $shipments, $kit, [])), 0.0);
-check($kr['sales'][0]['tax'] === round(180 * 0.18 + 120 * 0.0925, 2));
+check($kr['sales'][0]['tax'] === round(90 * 0.18 + 37.14 * 0.0925, 2));
 // Kit sem custo em nenhum produto: o valor vai pelas unidades (1 e 2 → 1/3 e 2/3).
 $free = array_map(fn($p) => ['cost' => 0.0] + $p, $kit['MLBK|']);
 $freeLines = Profit::mlSales([$kitOrder], $shipments, ['MLBK|' => $free], [])[0]['lines'];

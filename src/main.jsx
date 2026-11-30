@@ -74,8 +74,8 @@ function CompanySymbol({ company, size = 'md' }) {
 
 // Foto do anúncio do ML numa linha de tabela (sem foto: um ícone no lugar).
 function Thumb({ src }) {
-  const [broken, setBroken] = useState(false);
-  return src && !broken ? <img className="row-thumb" src={src} alt="" loading="lazy" onError={() => setBroken(true)} /> : <span className="row-thumb empty" aria-hidden="true"><Package size={16} /></span>;
+  const [brokenSrc, setBrokenSrc] = useState(null);
+  return src && brokenSrc !== src ? <img className="row-thumb" src={src} alt="" loading="lazy" onError={() => setBrokenSrc(src)} /> : <span className="row-thumb empty" aria-hidden="true"><Package size={16} /></span>;
 }
 
 // Símbolos das empresas de uma linha (ids null = das duas).
@@ -236,21 +236,21 @@ const PROFIT_SERIES = [
   { key: 'ticket', label: 'Ticket médio', color: '#85cf77' },
 ];
 
-function ProfitAnalytics({ data, range }) {
+function ProfitAnalytics({ data, range, section = 'all' }) {
   const [group, setGroup] = useState('day');
   const timeline = useMemo(() => profitTimeline(data?.sales || [], range.from, range.to, group), [data, range.from, range.to, group]);
   const t = data?.totals;
   const indicators = [
     { label: 'Faturamento', icon: ShoppingBag, value: t?.revenue, color: '#8170ff', note: t ? countLabel(t.orders, 'pedido', 'pedidos') : ' ', info: 'Soma do valor dos produtos vendidos no período (preço × quantidade). Não inclui o frete pago pelo comprador. Pedidos cancelados não entram.' },
     { label: 'Líquido após taxas', icon: WalletCards, value: t ? t.revenue - t.fee - t.shipping : 0, color: '#009fe3', info: 'Faturamento menos a tarifa de venda do Mercado Livre e a parte do frete paga pelo vendedor. É o que o Mercado Pago repassa das vendas.' },
-    { label: 'Lucro', icon: CircleDollarSign, value: t?.profit, color: '#2cba83', info: 'Líquido menos o custo dos produtos (custo + custo extra do cadastro, vezes as unidades vendidas) e menos o imposto sobre a nota. Produto sem custo conta como custo zero.' },
+    { label: 'Lucro', icon: CircleDollarSign, value: t?.profit, color: '#2cba83', info: 'Venda menos custo de compra, custo operacional, tarifas, frete do vendedor e impostos. No ICMS, o débito da venda é compensado pelo crédito estimado sobre o custo de compra. O custo operacional reduz o lucro e não gera crédito de ICMS. Sem custo cadastrado, lucro e impostos são estimativas incompletas.' },
     { label: 'Margem', icon: Percent, value: t?.margin, color: '#2cba83', percent: true, info: 'Lucro dividido pelo faturamento: quanto sobra de cada R$ 100 vendidos.' },
   ];
   return <>
-    <section className="seller-indicators" aria-label="Resumo de rentabilidade">{indicators.map(indicator => <article key={indicator.label} style={{ '--indicator-color': indicator.color }}>
+    {section !== 'chart' && <section className="seller-indicators" aria-label="Resumo de rentabilidade">{indicators.map(indicator => <article key={indicator.label} style={{ '--indicator-color': indicator.color }}>
       <Info align="right">{indicator.info}</Info><IconBox icon={indicator.icon} tone={indicator.color} /><span>{indicator.label}</span><strong className={t && indicator.value < 0 ? 'is-negative' : ''}>{t ? <CountUp value={indicator.value} format={indicator.percent ? PCT : v => BRL.format(v)} /> : '—'}</strong>{indicator.note && <small>{indicator.note}</small>}
-    </article>)}</section>
-    {data && <section className="panel seller-revenue">
+    </article>)}</section>}
+    {section !== 'indicators' && data && <section className="panel seller-revenue">
       <div className="seller-chart-heading"><div><h2>Resumo de receitas<Info>Faturamento, líquido após taxas, lucro e ticket médio de cada dia (ou semana) do período. Passe o mouse em um ponto para ver os valores; clique nos nomes da legenda para esconder ou mostrar uma linha.</Info></h2></div><div className="flow-group" role="group" aria-label="Agrupamento das receitas"><button aria-pressed={group === 'day'} className={group === 'day' ? 'active' : ''} onClick={() => setGroup('day')}>Dia</button><button aria-pressed={group === 'week'} className={group === 'week' ? 'active' : ''} onClick={() => setGroup('week')}>Semana</button></div></div>
       <FinancialChart items={timeline.items} series={PROFIT_SERIES} title="Resumo de receitas: faturamento, líquido após taxas, lucro e ticket médio" detail={row => `${countLabel(row.orders, 'venda', 'vendas')} · ${countLabel(row.units, 'unidade vendida', 'unidades vendidas')}`} />
       {timeline.undated > 0 && <p className="seller-chart-notice">{countLabel(timeline.undated, 'pedido sem data não aparece', 'pedidos sem data não aparecem')} no gráfico.</p>}
@@ -274,14 +274,46 @@ function AbcCards({ products }) {
     return <article key={k} className={`panel abc-card abc-${k}`}><h2>Curva {k}</h2><Info align="right">{ABC_INFO[k]}</Info>
       <dl><div><dt>Unidades vendidas</dt><dd>{products ? UNITS.format(sum('units')) : '—'}</dd></div><div><dt>Produtos diferentes</dt><dd>{products ? group.length : '—'}</dd></div>
         <div><dt>Faturamento</dt><dd>{products ? BRL.format(revenue) : '—'}</dd></div>
+        <div><dt>Custo de compra</dt><dd>{products ? BRL.format(sum('purchase_cost')) : '—'}</dd></div>
+        <div><dt>Custo operacional</dt><dd>{products ? BRL.format(sum('operational_cost')) : '—'}</dd></div>
         <div><dt>Lucro</dt><dd className={products ? signed(profit) : ''}>{products ? `${BRL.format(profit)} (${PCT(revenue ? profit / revenue * 100 : 0)})` : '—'}</dd></div></dl>
     </article>;
   })}</section>;
 }
 
-function ProfitPage({ setPage, mode, company, companies }) {
+function CostHeaders({ unit = false }) {
+  return <><th title="Custo de aquisição dos produtos">COMPRA{unit ? '/UN.' : ''}</th><th title="Custo operacional: reduz o lucro e não gera crédito de ICMS">OPERACIONAL{unit ? '/UN.' : ''}</th><th title="Compra + operacional, já incluídos no cálculo do lucro">CUSTO TOTAL{unit ? '/UN.' : ''}</th></>;
+}
+
+function CostCells({ purchase, operational, total }) {
+  const amount = value => value == null ? '—' : BRL.format(value);
+  return <><td className="num" data-label="Compra">{amount(purchase)}</td><td className="num cost-operational" data-label="Operacional">{amount(operational)}</td><td className="num" data-label="Custo total">{amount(total)}</td></>;
+}
+
+function SalesTable({ sales, companies, showTag, compact = false }) {
+  const soldAt = value => {
+    if (!value) return 'Sem data';
+    let iso = String(value).replace(' ', 'T');
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso) && !/(Z|[+-]\d{2}:?\d{2})$/.test(iso)) iso += '-03:00';
+    const date = new Date(iso);
+    return Number.isFinite(date.getTime()) ? date.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : 'Sem data';
+  };
+  return <table className="products-table profit-table sales-table">
+    <thead><tr><th>DATA</th><th>PEDIDO</th><th>FATURAMENTO</th><CostHeaders />{!compact && <><th>TARIFA</th><th>FRETE</th><th>IMPOSTO</th></>}<th>LUCRO</th><th>MARGEM</th></tr></thead>
+    <tbody>{sales.map(x => <tr key={`${x.company_id}|${x.id}`}>
+      <td className="sale-date">{soldAt(x.sold_at)}</td>
+      <td><div className="thumb-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.items[0] ? `${x.items[0].name}${x.items.length > 1 ? ` + ${countLabel(x.items.length - 1, 'item', 'itens')}` : ''}` : 'Pedido sem itens'}</strong><small>{x.customer}{x.order_ref ? ` · #${x.order_ref}` : ''}</small><span className="ml-tags"><MlTag>{x.channel}</MlTag>{(x.tags || []).map(tag => <MlTag key={tag}>{tag}</MlTag>)}{x.missing_cost > 0 && <span className="flag">sem custo</span>}{x.ml_pending && <span className="flag wait">frete pendente</span>}</span></div></div></td>
+      <td className="num" data-label="Faturamento">{BRL.format(x.revenue)}</td>
+      <CostCells purchase={x.purchase_cost ?? x.cost} operational={x.operational_cost ?? 0} total={x.cost} />
+      {!compact && <><td className="num" data-label="Tarifa">{BRL.format(x.fee)}</td><td className="num" data-label="Frete">{BRL.format(x.shipping)}</td><td className="num" data-label="Imposto">{BRL.format(x.tax)}</td></>}
+      <td className={`num ${signed(x.profit)}`} data-label="Lucro">{BRL.format(x.profit)}</td><td className={`num ${signed(x.margin)}`} data-label="Margem">{PCT(x.margin)}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+function ProfitPage({ setPage, mode, company, companies, revision = 0 }) {
   const period = usePeriod(); const { range } = period;
-  const res = useRemote(['profit', company, range.from, range.to], () => api.profit(company, range.from, range.to), () => api.peekProfit(company, range.from, range.to));
+  const res = useRemote(['profit', company, range.from, range.to, revision], () => api.profit(company, range.from, range.to), () => api.peekProfit(company, range.from, range.to));
   const showTag = company === 'all';
   const data = res.data; const t = data?.totals; const info = PROFIT_PAGES[mode];
   const dashboard = mode === 'dashboard'; const view = mode === 'sales' ? 'sales' : 'products';
@@ -289,22 +321,25 @@ function ProfitPage({ setPage, mode, company, companies }) {
   const [query, setQuery] = useState(''); const [onlyMissing, setOnlyMissing] = useState(false); const [limit, setLimit] = useState(dashboard ? 15 : 50);
   useEffect(() => setLimit(dashboard ? 15 : 50), [sort, query, onlyMissing, range.from, range.to]);
   const needle = normalizeText(query.trim());
-  const byMetric = (a, b) => sort === 'margin' ? a.margin - b.margin : sort === 'recent' ? 0 : b[sort] - a[sort];
+  const byMetric = (a, b) => sort === 'margin' ? a.margin - b.margin : sort === 'recent' ? String(b.sold_at || '').localeCompare(String(a.sold_at || '')) : b[sort] - a[sort];
   const products = useMemo(() => (data?.products || []).filter(x => (!onlyMissing || x.missing_cost) && (!needle || normalizeText(`${x.name} ${x.code}`).includes(needle))).sort(byMetric), [data, needle, sort, onlyMissing]);
   const sales = useMemo(() => (data?.sales || []).filter(x => (!onlyMissing || x.missing_cost > 0) && (!needle || normalizeText(`${x.customer} ${x.order_ref} ${x.channel} ${x.items.map(i => i.name).join(' ')}`).includes(needle))).sort(byMetric), [data, needle, sort, onlyMissing]);
   const list = view === 'products' ? products : sales;
+  const recentSales = useMemo(() => [...(data?.sales || [])].sort((a, b) => String(b.sold_at || '').localeCompare(String(a.sold_at || ''))).slice(0, 10), [data]);
   const exportCsv = () => view === 'products'
-    ? downloadCsv(`lucro-produtos-${range.from}-a-${range.to}.csv`, ['Curva', 'Código', 'Produto', 'Unidades', 'Pedidos', 'Faturamento', 'Custo', 'Tarifa ML', 'Frete ML', 'Imposto', 'Lucro', 'Margem %', 'Lucro por unidade', 'Sem custo'],
-        products.map(x => [x.abc, x.code, x.name, String(x.units).replace('.', ','), x.orders, csvMoney(x.revenue), csvMoney(x.cost), csvMoney(x.fee), csvMoney(x.shipping), csvMoney(x.tax), csvMoney(x.profit), csvMoney(x.margin), csvMoney(x.unit_profit), x.missing_cost ? 'sim' : '']))
-    : downloadCsv(`lucro-vendas-${range.from}-a-${range.to}.csv`, ['Data', 'Venda ML (pacote ou pedido)', 'Comprador', 'Envio', 'Itens', 'Faturamento', 'Frete pago pelo comprador', 'Custo', 'Tarifa ML', 'Frete ML', 'Imposto', 'Lucro', 'Margem %'],
-        sales.map(x => [csvDate(x.sold_at), x.order_ref, x.customer, x.channel, x.items.map(i => `${UNITS.format(i.qty)}x ${i.name}`).join(' | '), csvMoney(x.revenue), csvMoney(x.freight), csvMoney(x.cost), csvMoney(x.fee), csvMoney(x.shipping), csvMoney(x.tax), csvMoney(x.profit), csvMoney(x.margin)]));
+    ? downloadCsv(`lucro-produtos-${range.from}-a-${range.to}.csv`, ['Curva', 'Código', 'Produto', 'Unidades', 'Pedidos', 'Faturamento', 'Custo de compra', 'Custo operacional', 'Custo total', 'Tarifa ML', 'Frete ML', 'Imposto', 'Lucro', 'Margem %', 'Lucro por unidade', 'Sem custo'],
+        products.map(x => [x.abc, x.code, x.name, String(x.units).replace('.', ','), x.orders, csvMoney(x.revenue), csvMoney(x.purchase_cost), csvMoney(x.operational_cost), csvMoney(x.cost), csvMoney(x.fee), csvMoney(x.shipping), csvMoney(x.tax), csvMoney(x.profit), csvMoney(x.margin), csvMoney(x.unit_profit), x.missing_cost ? 'sim' : '']))
+    : downloadCsv(`lucro-vendas-${range.from}-a-${range.to}.csv`, ['Data', 'Venda ML (pacote ou pedido)', 'Comprador', 'Envio', 'Itens', 'Faturamento', 'Frete pago pelo comprador', 'Custo de compra', 'Custo operacional', 'Custo total', 'Tarifa ML', 'Frete ML', 'Imposto', 'Lucro', 'Margem %'],
+        sales.map(x => [csvDate(x.sold_at), x.order_ref, x.customer, x.channel, x.items.map(i => `${UNITS.format(i.qty)}x ${i.name}`).join(' | '), csvMoney(x.revenue), csvMoney(x.freight), csvMoney(x.purchase_cost), csvMoney(x.operational_cost), csvMoney(x.cost), csvMoney(x.fee), csvMoney(x.shipping), csvMoney(x.tax), csvMoney(x.profit), csvMoney(x.margin)]));
   const cards = t ? [
-    ['Custo dos produtos', -t.cost, 'Custo + custo extra dos produtos associados aos anúncios, vezes as unidades vendidas. Anúncio sem produto ou produto sem custo conta como zero.'],
+    ['Custo de compra', -(t.purchase_cost ?? t.cost), 'Custo de aquisição dos produtos associados aos anúncios, vezes as unidades vendidas. É a base de compra usada na estimativa do crédito de ICMS.'],
+    ['Custo operacional', -(t.operational_cost ?? 0), 'Operacional por unidade × unidades vendidas. Já está descontado no lucro e não gera crédito de ICMS. Compra + operacional formam o custo total.'],
     ['Tarifas do ML', -t.fee, `Tarifa de venda que o Mercado Livre cobra em cada unidade (comissão + custo fixo), somada nas ${countLabel(t.orders, 'venda', 'vendas')} do período.`],
     ['Frete pago no ML', -t.shipping, 'Parte do frete que o Mercado Livre cobra do vendedor (frete grátis, Full, Flex). O frete pago pelo comprador não entra aqui.'],
     ['Impostos', -t.tax, data.tax_regime === 'real'
-      ? `Lucro Real: ${RATE(data.pis_cofins)} de PIS + COFINS (menos nos produtos monofásicos) + ${RATE(data.icms)} de ICMS (menos nos produtos com ICMS ST ou isentos), sobre o valor de cada item + a parte dele no frete pago pelo comprador. Regime, alíquotas e o imposto de cada produto ficam em Configurações.`
-      : `${data.tax_regime === null ? 'O imposto de cada empresa' : RATE(data.tax_rate)} sobre o total da nota (produtos + frete pago pelo comprador). O regime (Simples ou Lucro Real) e as alíquotas ficam em Configurações.`],
+      ? `ICMS estimado: débito da venda ${BRL.format(t.icms_debit || 0)} − crédito da compra ${BRL.format(t.icms_credit || 0)} = saldo ${BRL.format(t.icms_balance || 0)}. Usa ${RATE(data.icms)} na venda e na compra, conforme a marcação de ICMS. O crédito usa apenas o custo de compra, sem custo operacional, tarifas ou frete do vendedor. PIS + COFINS (${RATE(data.pis_cofins)}) mantém a regra gerencial sobre o lucro positivo, conforme a marcação de monofásico.`
+      : data.tax_regime === null ? 'Cada empresa usa sua configuração. No ICMS, débito da venda menos crédito estimado da compra; as demais alíquotas mantêm a regra gerencial sobre o lucro positivo. Consulte Configurações.'
+      : `${RATE(data.tax_rate)} sobre o lucro positivo da venda: valor dos produtos menos custo, tarifas e frete do vendedor, antes do imposto. Prejuízo tem imposto zero nesta regra gerencial. A alíquota fica em Configurações.`],
   ] : [];
   return <>
     <section className="page-heading"><div><h1><PageIcon name={info.title}/>{info.title}<Info>{info.help}</Info></h1></div><button className="primary" onClick={() => setPage('Produtos')}><Package size={17} /> Produtos e custos</button></section>
@@ -316,15 +351,22 @@ function ProfitPage({ setPage, mode, company, companies }) {
       {!data.ml_connected && <button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: as vendas aparecem depois da conexão. Conectar</button>}
       {data.ml_connected && !data.ml_orders_synced_at && <div className="source-alert"><Clock3 size={16} />Mercado Livre conectado: as vendas chegam na próxima sincronização (a cada 10 minutos).</div>}
       {t.ml_pending > 0 && <div className="source-alert"><Clock3 size={16} />{countLabel(t.ml_pending, 'venda ainda sem', 'vendas ainda sem')} o frete consultado: entra na próxima sincronização.</div>}
-      {t.missing_cost_products > 0 && <div className="source-alert"><AlertCircle size={16} />{countLabel(t.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o anúncio não está associado a um produto com custo. O custo conta como zero.
+      {t.missing_cost_products > 0 && <div className="source-alert"><AlertCircle size={16} />{countLabel(t.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o anúncio não está associado a um produto com custo. O custo conta como zero; lucro e imposto são estimativas incompletas.
         {!dashboard && <button className="link-button" onClick={() => setOnlyMissing(v => !v)}>{onlyMissing ? 'Mostrar todos' : 'Ver quais'}</button>}<button className="link-button" onClick={() => setPage('Anúncios')}>Associar</button></div>}
       {!data.tax_configured && <button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />{company === 'all' ? 'Falta o imposto de alguma empresa' : 'Falta o imposto desta empresa'}: informe o regime (Simples ou Lucro Real) e as alíquotas em Configurações para o lucro descontar os impostos. Configurar</button>}
     </div>}
-    {dashboard && <ProfitAnalytics data={data} range={range} />}
-    {mode === 'abc' ? <AbcCards products={data?.products} /> : <section className="summary-strip profit-costs">{(cards.length ? cards : [['Custo dos produtos'], ['Tarifas do ML'], ['Frete pago no ML'], ['Impostos']]).map(([label, value, hint]) =>
+    {dashboard && <ProfitAnalytics data={data} range={range} section="indicators" />}
+    {mode === 'abc' ? <AbcCards products={data?.products} /> : <section className="summary-strip profit-costs">{(cards.length ? cards : [['Custo de compra'], ['Custo operacional'], ['Tarifas do ML'], ['Frete pago no ML'], ['Impostos']]).map(([label, value, hint]) =>
       <div key={label}><span>{label}{hint && <Info>{hint}</Info>}</span><strong>{t ? <CountUp value={value} /> : '—'}</strong></div>)}</section>}
     {dashboard && t && t.cancelled > 0 && <p className="profit-exclusions">{countLabel(t.cancelled, 'pedido cancelado excluído', 'pedidos cancelados excluídos')}</p>}
     {dashboard && data?.channels?.length > 1 && <section className="channel-chips">{data.channels.map(c => <div key={c.channel}><strong>{c.channel}</strong><span>{BRL.format(c.revenue)} · {countLabel(c.orders, 'pedido', 'pedidos')}</span><b className={signed(c.profit)}>Lucro {BRL.format(c.profit)} · {PCT(c.margin)}</b></div>)}</section>}
+    {dashboard && <section className="panel products-panel recent-sales" aria-label="Últimas vendas">
+      <div className="panel-head tx-head"><div><h2>Últimas vendas<Info>As 10 vendas mais recentes do período selecionado, com compra, operacional e lucro já calculados.</Info></h2></div><button onClick={() => setPage('Vendas')}>Ver todas <ChevronRight size={15} /></button></div>
+      {!data && !res.error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando últimas vendas...</div>
+        : recentSales.length ? <div className="table-wrap"><SalesTable sales={recentSales} companies={companies} showTag={showTag} compact /></div>
+        : data && <div className="empty-row">Nenhuma venda neste período.</div>}
+    </section>}
+    {dashboard && <ProfitAnalytics data={data} range={range} section="chart" />}
     <section className="panel products-panel">
       {dashboard ? <div className="panel-head tx-head"><div><h2>Top 15 produtos<Info>Os 15 produtos que mais faturaram no período, com custo, tarifas, imposto e lucro de cada um. Para ver todos e mudar a ordem, abra a Curva ABC.</Info></h2></div><button onClick={() => setPage('Curva ABC')}>Ver todos <ChevronRight size={15} /></button></div>
       : <div className="day-toolbar">
@@ -335,32 +377,20 @@ function ProfitPage({ setPage, mode, company, companies }) {
       {!data && !res.error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Calculando o lucro...</div>
       : <div className="table-wrap">{view === 'products'
         ? <table className="products-table profit-table">
-          <thead><tr><th>#</th><th>PRODUTO</th><th>UNID.</th><th>FATURAMENTO</th><th>CUSTO</th><th>TARIFA + FRETE</th><th>IMPOSTO</th><th>LUCRO</th><th>MARGEM</th><th>LUCRO/UN.</th></tr></thead>
+          <thead><tr><th>#</th><th>PRODUTO</th><th>UNID.</th><th>FATURAMENTO</th><CostHeaders /><th>TARIFA + FRETE</th><th>IMPOSTO</th><th>LUCRO</th><th>MARGEM</th><th>LUCRO/UN.</th></tr></thead>
           <tbody>{products.slice(0, limit).map((x, i) => <tr key={`${x.code}|${x.name}`}>
             <td><span className="rank">{i + 1}</span></td>
             <td><div className="thumb-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={x.companies} companies={companies} />}{x.name}</strong><small><span className={`abc ${x.abc}`} title="Curva ABC pelo faturamento">{x.abc}</span>{x.code ? `SKU ${x.code}` : 'Sem SKU'}{x.missing_cost && <span className="flag">sem custo</span>}</small></div></div></td>
             <td className="num">{UNITS.format(x.units)}</td>
             <td className="num">{BRL.format(x.revenue)}</td>
-            <td className="num">{BRL.format(x.cost)}</td>
+            <CostCells purchase={x.purchase_cost ?? x.cost} operational={x.operational_cost ?? 0} total={x.cost} />
             <td className="num">{BRL.format(x.fee + x.shipping)}</td>
             <td className="num">{BRL.format(x.tax)}</td>
             <td className={`num ${signed(x.profit)}`}>{BRL.format(x.profit)}</td>
             <td className={`num ${signed(x.margin)}`}>{PCT(x.margin)}</td>
             <td className="num">{BRL.format(x.unit_profit)}</td>
           </tr>)}</tbody></table>
-        : <table className="products-table profit-table">
-          <thead><tr><th>DATA</th><th>PEDIDO</th><th>FATURAMENTO</th><th>CUSTO</th><th>TARIFA</th><th>FRETE</th><th>IMPOSTO</th><th>LUCRO</th><th>MARGEM</th></tr></thead>
-          <tbody>{sales.slice(0, limit).map(x => <tr key={x.id}>
-            <td>{shortDate(x.sold_at)}</td>
-            <td><div className="thumb-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.items[0] ? `${x.items[0].name}${x.items.length > 1 ? ` + ${countLabel(x.items.length - 1, 'item', 'itens')}` : ''}` : 'Pedido sem itens'}</strong><small>{x.customer}{x.order_ref ? ` · #${x.order_ref}` : ''}</small><span className="ml-tags"><MlTag>{x.channel}</MlTag>{(x.tags || []).map(tag => <MlTag key={tag}>{tag}</MlTag>)}{x.missing_cost > 0 && <span className="flag">sem custo</span>}{x.ml_pending && <span className="flag wait">frete pendente</span>}</span></div></div></td>
-            <td className="num">{BRL.format(x.revenue)}</td>
-            <td className="num">{BRL.format(x.cost)}</td>
-            <td className="num">{BRL.format(x.fee)}</td>
-            <td className="num">{BRL.format(x.shipping)}</td>
-            <td className="num">{BRL.format(x.tax)}</td>
-            <td className={`num ${signed(x.profit)}`}>{BRL.format(x.profit)}</td>
-            <td className={`num ${signed(x.margin)}`}>{PCT(x.margin)}</td>
-          </tr>)}</tbody></table>}
+        : <SalesTable sales={sales.slice(0, limit)} companies={companies} showTag={showTag} />}
         {data && list.length === 0 && <div className="empty-row">{needle || onlyMissing ? 'Nada encontrado com esse filtro.' : 'Nenhuma venda neste período.'}</div>}
         {!dashboard && list.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, list.length - limit)} de {list.length - limit} <ChevronDown size={17} /></button>}
       </div>}
@@ -390,7 +420,7 @@ function ListingsPage({ setPage, company, companies }) {
     <section className="page-heading"><div><h1><PageIcon name="Anúncios"/>Anúncios<Info>Todos os anúncios (e variações) do Mercado Livre. Cada um precisa estar associado a um produto, que é de onde vem o custo usado no lucro. A associação é automática quando o SKU do anúncio é igual ao SKU do produto; quando não bater, use Associar ou Trocar. Em kits, informe quantas unidades do produto saem em cada venda (ex.: kit com 2 = 2).</Info></h1></div><button className="primary" onClick={() => setPage('Produtos')}><Package size={17} /> Produtos</button></section>
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     {data && !data.ml_connected && <button className="source-alert listings-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: os anúncios aparecem depois da conexão. Conectar</button>}
-    {data?.photos_missing > 0 && <div className="source-alert" role="status">{data.photos_missing} anúncio(s) ainda sem foto na conexão do Mercado Livre. Confira a permissão de leitura de Publicação e sincronização no aplicativo da integração.</div>}
+    {data?.photos_missing > 0 && <div className="source-alert" role="status">{data.photos_missing} anúncio(s) ainda sem foto na conexão do Mercado Livre. Confira a permissão de leitura de Publicação e sincronização no aplicativo que fornece o acesso e sincronize novamente. Se continuar sem foto, confira os erros da sincronização.</div>}
     <section className="summary-strip">
       <div><span>Anúncios e variações</span><strong>{t ? t.listings : '—'}</strong><small>{data?.listings_synced_at ? `Lista do ML atualizada em ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(data.listings_synced_at.replace(' ', 'T')))}` : 'Os vendidos aparecem pelos pedidos'}</small></div>
       <div><span>Associados<Info>Anúncios ligados a um produto. É do produto que vem o custo usado no lucro.</Info></span><strong>{t ? t.linked : '—'}</strong></div>
@@ -403,7 +433,7 @@ function ListingsPage({ setPage, company, companies }) {
       </div>
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando anúncios...</div>
       : <div className="table-wrap"><table className="products-table listings-table">
-        <thead><tr><th>ANÚNCIO</th><th>PREÇO</th><th>VENDAS 30 DIAS</th><th>PRODUTO</th><th>UN./VENDA</th><th>CUSTO/VENDA</th><th></th></tr></thead>
+        <thead><tr><th>ANÚNCIO</th><th>PREÇO</th><th>VENDAS 30 DIAS</th><th>PRODUTO</th><th>UN./VENDA</th><CostHeaders /><th></th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => { const key = `${x.item_id}|${x.variation_id}`; return <React.Fragment key={key}><tr>
           <td><div className="listing-cell"><Thumb key={x.thumbnail || x.item_id} src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong>
             <small>{x.item_id}{x.variation_id ? ` · variação ${x.variation_id}` : ''} · SKU {x.sku || '—'}</small>
@@ -411,11 +441,11 @@ function ListingsPage({ setPage, company, companies }) {
           <td className="num">{x.price !== null ? BRL.format(x.price) : '—'}</td>
           <td className="num">{UNITS.format(x.sold_30d)} un.<small>{BRL.format(x.revenue_30d)}</small></td>
           <td>{x.components.length > 1 ? <><strong>Kit: {x.components.map(c => `${UNITS.format(c.units)}× ${c.name}`).join(' + ')}</strong><small>{x.components.length} produtos · {x.components.some(c => !(c.cost > 0)) ? <span className="flag">produto sem custo no kit</span> : 'custo de todos somado'}</small></>
-            : x.product_name ? <><strong>{x.product_name}</strong><small>SKU {x.product_sku || '—'} · {x.product_cost > 0 ? `custo ${BRL.format(x.product_cost)}` : <span className="flag">sem custo</span>}{x.product_extra > 0 ? ` + ${BRL.format(x.product_extra)} extra` : ''} · {x.link_source === 'manual' ? 'escolhido na tela' : 'pelo SKU'}</small></> : <span className="flag">{x.link_source === 'manual' ? 'desassociado' : 'não associado'}</span>}</td>
+            : x.product_name ? <><strong>{x.product_name}</strong><small>SKU {x.product_sku || '—'} · {x.product_cost > 0 ? `custo ${BRL.format(x.product_cost)}` : <span className="flag">sem custo</span>}{x.product_extra > 0 ? ` + ${BRL.format(x.product_extra)} operacional/un.` : ''} · {x.link_source === 'manual' ? 'escolhido na tela' : 'pelo SKU'}</small></> : <span className="flag">{x.link_source === 'manual' ? 'desassociado' : 'não associado'}</span>}</td>
           <td className="num">{x.components.length > 1 ? 'kit' : UNITS.format(x.units_per_sale)}</td>
-          <td className="num">{x.sale_cost !== null ? BRL.format(x.sale_cost) : '—'}</td>
+          <CostCells purchase={x.sale_purchase_cost} operational={x.sale_operational_cost} total={x.sale_cost} />
           <td><button className="secondary" onClick={() => setEditing(editing === key ? null : key)}>{editing === key ? 'Fechar' : x.product_name ? 'Trocar' : 'Associar'}</button></td>
-        </tr>{editing === key && <tr className="link-editor-row"><td colSpan={7}><AssociationEditor listing={x} onDone={() => { setEditing(null); load(); }} /></td></tr>}</React.Fragment>; })}</tbody>
+        </tr>{editing === key && <tr className="link-editor-row"><td colSpan={9}><AssociationEditor listing={x} onDone={() => { setEditing(null); load(); }} /></td></tr>}</React.Fragment>; })}</tbody>
       </table>
       {data && items.length === 0 && <div className="empty-row">{needle || filter !== 'all' ? 'Nenhum anúncio com esse filtro.' : 'Nenhum anúncio ainda: eles chegam com a sincronização do Mercado Livre.'}</div>}
       {items.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, items.length - limit)} de {items.length - limit} <ChevronDown size={17} /></button>}
@@ -446,10 +476,10 @@ function AssociationEditor({ listing, onDone }) {
   };
   return <div className="link-editor">
     <label className="day-search"><Search size={16} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar produto por nome ou SKU..." aria-label="Buscar produto" /></label>
-    <div className="link-results">{results.map(p => <button key={p.id} className={parts.some(x => x.id === p.id) ? 'active' : ''} onClick={() => add(p)}><strong>{p.title}</strong><small>SKU {p.sku || '—'} · {p.cost > 0 ? `custo ${BRL.format(p.cost)}` : 'sem custo'}{p.extra_cost > 0 ? ` + ${BRL.format(p.extra_cost)} extra` : ''}</small></button>)}
+    <div className="link-results">{results.map(p => <button key={p.id} className={parts.some(x => x.id === p.id) ? 'active' : ''} onClick={() => add(p)}><strong>{p.title}</strong><small>SKU {p.sku || '—'} · {p.cost > 0 ? `custo ${BRL.format(p.cost)}` : 'sem custo'}{p.extra_cost > 0 ? ` + ${BRL.format(p.extra_cost)} operacional/un.` : ''}</small></button>)}
       {query.trim().length >= 2 && !results.length && <small>Nenhum produto encontrado. Cadastre em Produtos.</small>}</div>
     <div className="kit-parts">
-      <span>{parts.length > 1 ? `Kit com ${parts.length} produtos` : 'Produto'}<Info>Clique num produto da busca para colocar no anúncio. Kit com produtos diferentes: coloque cada um, com as unidades que saem em cada venda. O custo da venda soma todos; o valor da venda é dividido entre eles pelo custo de cada um, e cada produto paga o seu imposto.</Info></span>
+      <span>{parts.length > 1 ? `Kit com ${parts.length} produtos` : 'Produto'}<Info>Clique num produto da busca para colocar no anúncio. Num kit, informe cada produto e suas unidades por venda. O ICMS de cada componente compensa o débito sobre sua parte da venda com o crédito estimado sobre seu custo de compra × unidades. Custos operacionais e tarifas não entram no crédito.</Info></span>
       {!parts.length && <small>Nenhum produto escolhido.</small>}
       {parts.map(x => <div key={x.id} className="kit-part"><b>{x.title}</b>
         <label>Unidades por venda <input inputMode="decimal" value={x.units} onChange={e => setUnits(x.id, e.target.value)} aria-label={`Unidades de ${x.title} em cada venda do anúncio`} /></label>
@@ -463,7 +493,7 @@ function AssociationEditor({ listing, onDone }) {
   </div>;
 }
 
-// Produtos internos: custo e custo extra (embalagem, etiqueta...) por unidade. Os anúncios do ML são associados a eles.
+// Produtos internos: custo de compra e custo operacional (embalagem, etiqueta...) por unidade.
 function HubProductsPage({ company, companies }) {
   const [data, setData] = useState(null); const [error, setError] = useState('');
   const [query, setQuery] = useState(''); const [filter, setFilter] = useState('all'); const [limit, setLimit] = useState(50); const [editing, setEditing] = useState(null);
@@ -474,7 +504,7 @@ function HubProductsPage({ company, companies }) {
   const items = useMemo(() => (data || []).filter(x => (filter === 'all' || (filter === 'missing' ? x.cost <= 0 : x.listings > 0)) && (!needle || normalizeText(`${x.title} ${x.sku}`).includes(needle))), [data, needle, filter]);
   const done = saved => { setEditing(null); if (saved) load(); };
   return <>
-    <section className="page-heading"><div><h1><PageIcon name="Produtos"/>Produtos<Info>Cadastro de produtos do Hub. Custo é quanto custa uma unidade do produto; custo extra é o que vai junto em cada unidade vendida, como embalagem e etiqueta. Os anúncios do Mercado Livre são associados a estes produtos, e o lucro usa custo + custo extra. O cadastro inicial veio dos custos da Olist; altere aqui quando o custo mudar.</Info></h1></div><button className="primary" onClick={() => setEditing('new')}><Plus size={17} /> Novo produto</button></section>
+    <section className="page-heading"><div><h1><PageIcon name="Produtos"/>Produtos<Info>Custo de compra é o valor de aquisição por unidade, usado para estimar o crédito de ICMS. Custo operacional é o gasto adicional por unidade vendida, como embalagem e etiqueta: reduz o lucro e não gera crédito de ICMS. O lucro desconta os dois custos, multiplicados pelas unidades vendidas. O cadastro inicial veio dos custos da Olist; altere aqui quando o custo mudar.</Info></h1></div><button className="primary" onClick={() => setEditing('new')}><Plus size={17} /> Novo produto</button></section>
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     <section className="summary-strip">
       <div><span>Produtos</span><strong>{data ? data.length : '—'}</strong></div>
@@ -489,10 +519,10 @@ function HubProductsPage({ company, companies }) {
       {editing === 'new' && <div className="product-form-new"><ProductForm onDone={done} company={company} companies={companies} /></div>}
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando produtos...</div>
       : <div className="table-wrap"><table className="products-table hub-products-table">
-        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><th>CUSTO</th><th>CUSTO EXTRA</th><th>ANÚNCIOS</th><th></th></tr></thead>
+        <thead><tr><th>SKU</th><th>EMPRESA</th><th>PRODUTO</th><CostHeaders unit /><th>ANÚNCIOS</th><th></th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => editing === x.id
-          ? <tr key={x.id} className="link-editor-row"><td colSpan={7}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
-          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong></td><td className="num">{x.cost > 0 ? BRL.format(x.cost) : <span className="flag">sem custo</span>}</td><td className="num">{x.extra_cost > 0 ? BRL.format(x.extra_cost) : '—'}</td><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
+          ? <tr key={x.id} className="link-editor-row"><td colSpan={8}><ProductForm product={x} onDone={done} company={company} companies={companies} /></td></tr>
+          : <tr key={x.id}><td>{x.sku || '—'}</td><td><CompanyTag ids={x.company_id === null ? null : [x.company_id]} companies={companies} /></td><td><strong>{x.title}</strong>{!(x.cost > 0) && <span className="flag">sem custo de compra</span>}</td><CostCells purchase={x.cost} operational={x.extra_cost} total={x.cost + x.extra_cost} /><td className="num">{x.listings}</td><td><button className="secondary" onClick={() => setEditing(x.id)}>Editar</button></td></tr>)}</tbody>
       </table>
       {data && items.length === 0 && <div className="empty-row">{needle || filter !== 'all' ? 'Nenhum produto com esse filtro.' : 'Nenhum produto cadastrado.'}</div>}
       {items.length > limit && <button className="days-toggle" onClick={() => setLimit(l => l + 50)}>Mostrar mais {Math.min(50, items.length - limit)} de {items.length - limit} <ChevronDown size={17} /></button>}
@@ -525,8 +555,8 @@ function ProductForm({ product, onDone, company, companies }) {
     <label>Empresa<select value={form.owner} onChange={set('owner')}><option value="">As duas</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <label>SKU<input value={form.sku} onChange={set('sku')} maxLength={150} /></label>
     <label className="grow">Produto<input value={form.title} onChange={set('title')} required maxLength={255} autoFocus /></label>
-    <label>Custo (R$)<input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="0,00" /></label>
-    <label>Custo extra (R$)<input inputMode="decimal" value={form.extra} onChange={set('extra')} placeholder="0,00" /></label>
+    <label>Custo de compra (R$/un.)<input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="0,00" /></label>
+    <label title="Reduz o lucro e não gera crédito de ICMS.">Custo operacional (R$/un.)<input inputMode="decimal" value={form.extra} onChange={set('extra')} placeholder="0,00" /></label>
     <div className="link-actions">
       <button className="primary" disabled={state === 'Salvando...'}>Salvar</button><button type="button" className="secondary" onClick={() => onDone(false)}>Cancelar</button>
       {product && <button type="button" className="secondary danger" onClick={remove}>{confirm ? `Confirmar exclusão${product.listings ? ` (${countLabel(product.listings, 'anúncio fica', 'anúncios ficam')} sem produto)` : ''}` : 'Excluir'}</button>}
@@ -536,17 +566,20 @@ function ProductForm({ product, onDone, company, companies }) {
 }
 
 // Repasses das vendas do ML: o que o Mercado Pago já liberou e o que ainda vai liberar, com a data prevista.
-function ReceivablesPage({ setPage, company, companies }) {
+function ReceivablesPage({ setPage, company, companies, revision = 0 }) {
   const showTag = company === 'all';
   const period = usePeriod(); const { range } = period;
-  const res = useRemote(['receivables', company, range.from, range.to], () => api.receivables(company, range.from, range.to), () => api.peekReceivables(company, range.from, range.to));
+  const res = useRemote(['receivables', company, range.from, range.to, revision], () => api.receivables(company, range.from, range.to), () => api.peekReceivables(company, range.from, range.to));
+  const costResponse = useRemote(['receipt-costs', company, range.from, range.to, revision], () => api.profit(company, range.from, range.to), () => api.peekProfit(company, range.from, range.to));
+  const costsBySale = useMemo(() => new Map((costResponse.data?.sales || []).map(x => [`${x.company_id}|${x.order_ref}`, x])), [costResponse.data]);
+  const costFor = receipt => receipt.kind === 'freight_credit' ? null : costsBySale.get(`${receipt.company_id}|${receipt.ref}`);
   const data = res.data; const t = data?.totals; const all = data?.pending_all; const bank = data?.bank_balance;
   const [tab, setTab] = useState('all'); const [query, setQuery] = useState(''); const [limit, setLimit] = useState(50); const [kind, setKind] = useState('all');
   useEffect(() => setLimit(50), [tab, query, range.from, range.to, kind]);
   const needle = normalizeText(query.trim());
   const items = useMemo(() => (data?.items || []).filter(x => x.status !== 'cancelled' && (tab === 'all' || x.status === tab) && (kind === 'all' || (x.kind || 'sale') === kind) && (!needle || normalizeText(`${x.buyer} ${x.ref} ${x.items.join(' ')}`).includes(needle))), [data, tab, needle, kind]);
-  const exportCsv = () => downloadCsv(`recebimentos-mercado-pago-${range.from}-a-${range.to}.csv`, ['Tipo', 'Data da operação', 'Referência', 'Comprador', 'Itens', 'Bruto', 'Deduções totais', 'Líquido', 'Liberação', 'Situação'],
-    items.map(x => [x.kind === 'freight_credit' ? 'Crédito de frete' : 'Venda', csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), x.deductions == null ? '' : csvMoney(x.deductions), x.net === null ? '' : csvMoney(x.net), csvDate(x.release_at), x.status === 'released' ? 'Liberado' : 'A liberar']));
+  const exportCsv = () => downloadCsv(`recebimentos-mercado-pago-${range.from}-a-${range.to}.csv`, ['Tipo', 'Data da operação', 'Referência', 'Comprador', 'Itens', 'Bruto', 'Deduções totais', 'Líquido', 'Compra da venda', 'Operacional da venda', 'Custo total da venda', 'Liberação', 'Situação'],
+    items.map(x => { const costs = costFor(x); return [x.kind === 'freight_credit' ? 'Crédito de frete' : 'Venda', csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), x.deductions == null ? '' : csvMoney(x.deductions), x.net === null ? '' : csvMoney(x.net), costs ? csvMoney(costs.purchase_cost) : '', costs ? csvMoney(costs.operational_cost) : '', costs ? csvMoney(costs.cost) : '', csvDate(x.release_at), x.status === 'released' ? 'Liberado' : 'A liberar']; }));
   const today = isoDate(new Date());
   const spDateTime = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const indicators = [
@@ -559,6 +592,7 @@ function ReceivablesPage({ setPage, company, companies }) {
     <section className="page-heading"><div><h1><PageIcon name="Recebimentos"/>Recebimentos<Info>Vendas e créditos de frete recebidos do Mercado Pago. O período usa a data da venda ou da aprovação do crédito. O saldo líquido da conta vem do extrato oficial, com a data da consulta. O histórico de recebimentos liberados aparece separado. Use o filtro Créditos de frete para separar essas operações. Valores sem líquido confirmado ficam fora dos totais.</Info></h1></div></section>
     <div className="section-bar products-bar"><div className="period-picker"><PeriodPicker period={period} />{!data && !res.error && <RefreshCw className="spin period-loading" size={16} />}</div></div>
     {res.error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{res.error}</div>}
+    {costResponse.error && <div className="source-alert">Não foi possível carregar os custos das vendas: {costResponse.error}</div>}
     {data && !data.ml_connected && <div className="profit-alerts"><button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: os recebimentos aparecem depois da conexão. Conectar</button></div>}
     {(t?.unconfirmed_count > 0 || all?.unconfirmed_count > 0) && <div className="source-alert" role="status">Há recebimentos sem líquido confirmado pelo Mercado Pago. Eles aparecem como “A confirmar” e não entram nos totais.</div>}
     <section className="seller-indicators" aria-label="Resumo dos recebimentos">{indicators.map(([label, value, color, note, help, icon]) => <article key={label} style={{ '--indicator-color': color }}>
@@ -588,12 +622,14 @@ function ReceivablesPage({ setPage, company, companies }) {
       </div>
       {!data && !res.error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Buscando recebimentos...</div>
       : <div className="table-wrap"><table className="products-table receivables-table">
-        <thead><tr><th>OPERAÇÃO</th><th>BRUTO</th><th>DEDUÇÕES</th><th>LÍQUIDO</th><th>LIBERAÇÃO</th></tr></thead>
+        <caption className="cost-caption">Compra e operacional são custos da venda inteira. O líquido continua sendo o repasse oficial; pagamentos parciais podem repetir os custos da mesma venda.</caption>
+        <thead><tr><th>OPERAÇÃO</th><th>BRUTO</th><th>DEDUÇÕES</th><th>LÍQUIDO</th><CostHeaders /><th>LIBERAÇÃO</th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => <tr key={x.payment_id}>
           <td><div className="thumb-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.items[0] ? `${x.items[0]}${x.items.length > 1 ? ` + ${countLabel(x.items.length - 1, 'item', 'itens')}` : ''}` : `Venda #${x.ref}`}</strong><small>{shortDate(x.sold_at)} · {x.buyer || 'Comprador'} · #{x.ref}</small></div></div></td>
           <td className="num">{BRL.format(x.gross)}</td>
           <td className="num">{x.deductions == null ? 'A confirmar' : BRL.format(-x.deductions)}</td>
           <td className="num"><b>{x.net === null ? 'A confirmar' : BRL.format(x.net)}</b>{x.net_source === 'official_report' && <small>Ajuste do relatório: {BRL.format(x.report_adjustment)}</small>}</td>
+          <CostCells purchase={costFor(x)?.purchase_cost} operational={costFor(x)?.operational_cost} total={costFor(x)?.cost} />
           <td>{x.status === 'released' ? <span className="status">Liberado{x.release_at ? ` em ${shortDate(x.release_at)}` : ''}</span>
             : <span className={`status ${x.release_at && String(x.release_at).slice(0, 10) < today ? 'vencido' : 'a-conciliar'}`}>{x.release_at ? `Libera em ${shortDate(x.release_at)}` : 'Sem data prevista'}</span>}</td>
         </tr>)}</tbody></table>
@@ -615,7 +651,9 @@ function FullPage({ setPage, company, companies }) {
   const t = data?.totals;
   const indicators = [
     ['Unidades disponíveis', t?.units, '#8170ff', t ? countLabel(t.listings, 'anúncio Full', 'anúncios Full') : ' ', 'Soma das unidades disponíveis para venda nos anúncios Full.', v => UNITS.format(Math.round(v)), Boxes],
-    ['Custo em estoque', t?.stock_cost, '#e0a100', null, 'Unidades disponíveis × (custo + custo extra) do produto associado a cada anúncio Full. Anúncio sem produto ou sem custo não entra.', undefined, CircleDollarSign],
+    ['Compra em estoque', t?.stock_purchase_cost, '#e0a100', null, 'Custo de aquisição dos produtos associados × unidades disponíveis no Full.', undefined, CircleDollarSign],
+    ['Operacional previsto', t?.stock_operational_cost, '#2cba83', null, 'Operacional por unidade × unidades disponíveis. É o custo previsto para vender esse estoque e não gera crédito de ICMS.', undefined, CircleDollarSign],
+    ['Custo total previsto', t?.stock_cost, '#e0a100', null, 'Compra + operacional previsto para as unidades disponíveis no Full. Anúncio sem produto ou sem custo não entra.', undefined, CircleDollarSign],
     ['Valor previsto de venda', t?.sale_value, '#009fe3', null, 'Unidades disponíveis × preço atual de cada anúncio Full. Não desconta tarifas nem frete.', undefined, Tag],
     ['Anúncios sem custo', t?.without_cost, '#d15353', null, 'Anúncios Full sem produto associado ou com produto sem custo. Associe na tela Anúncios para o custo em estoque ficar certo.', v => UNITS.format(Math.round(v)), AlertCircle],
   ];
@@ -623,18 +661,20 @@ function FullPage({ setPage, company, companies }) {
     <section className="page-heading"><div><h1><PageIcon name="Inventário Full"/>Inventário Full<Info>Estoque que está nos centros de distribuição do Mercado Livre (Full), pelos anúncios Full. Custo em estoque = unidades disponíveis × custo do produto associado; valor de venda = unidades disponíveis × preço atual do anúncio. Anúncio Full sem produto associado aparece sem custo.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Anúncios</button></section>
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     {data && !data.ml_connected && <div className="profit-alerts"><button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: o estoque do Full aparece depois da conexão. Conectar</button></div>}
-    <section className="seller-indicators" aria-label="Resumo do Full">{indicators.map(([label, value, color, note, help, format, icon]) => <article key={label} style={{ '--indicator-color': color }}>
+    <section className="seller-indicators full-indicators" aria-label="Resumo do Full">{indicators.map(([label, value, color, note, help, format, icon]) => <article key={label} style={{ '--indicator-color': color }}>
       <Info align="right">{help}</Info><IconBox icon={icon} tone={color} /><span>{label}</span><strong>{data ? <CountUp value={value || 0} format={format} /> : '—'}</strong>{note && <small>{note}</small>}</article>)}</section>
     <section className="panel products-panel">
       <div className="day-toolbar"><label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar anúncio, SKU ou produto..." /></label></div>
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando o Full...</div>
       : <div className="table-wrap"><table className="products-table full-table">
-        <thead><tr><th>ANÚNCIO</th><th>PREÇO</th><th>DISPONÍVEIS</th><th>CUSTO UN.</th><th>CUSTO EM ESTOQUE</th><th>VALOR DE VENDA</th></tr></thead>
+        <thead><tr><th>ANÚNCIO</th><th>PREÇO</th><th>DISPONÍVEIS</th><CostHeaders unit /><th>COMPRA EM ESTOQUE</th><th>OPERACIONAL PREVISTO</th><th>TOTAL PREVISTO</th><th>VALOR DE VENDA</th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => <tr key={`${x.item_id}|${x.variation_id}`}>
-          <td><div className="listing-cell">{x.thumbnail ? <img src={x.thumbnail} alt="" loading="lazy" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span className="listing-thumb" />}<div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong><small>{x.item_id} · SKU {x.sku || '—'}{x.status && x.status !== 'active' ? ` · ${x.status === 'paused' ? 'pausado' : x.status}` : ''}</small></div></div></td>
+          <td><div className="listing-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong><small>{x.item_id} · SKU {x.sku || '—'}{x.status && x.status !== 'active' ? ` · ${x.status === 'paused' ? 'pausado' : x.status}` : ''}</small></div></div></td>
           <td className="num">{x.price !== null ? BRL.format(x.price) : '—'}</td>
           <td className="num"><b className={x.available ? '' : 'negative'}>{UNITS.format(x.available)}</b></td>
-          <td className="num">{x.unit_cost !== null ? BRL.format(x.unit_cost) : <span className="flag">sem custo</span>}</td>
+          <CostCells purchase={x.unit_purchase_cost} operational={x.unit_operational_cost} total={x.unit_cost} />
+          <td className="num">{x.stock_purchase_cost != null ? BRL.format(x.stock_purchase_cost) : '—'}</td>
+          <td className="num cost-operational">{x.stock_operational_cost != null ? BRL.format(x.stock_operational_cost) : '—'}</td>
           <td className="num">{x.stock_cost !== null ? BRL.format(x.stock_cost) : '—'}</td>
           <td className="num">{x.sale_value !== null ? BRL.format(x.sale_value) : '—'}</td>
         </tr>)}</tbody></table>
@@ -658,7 +698,8 @@ function DrePage({ setPage, company, companies }) {
     ['Faturamento', l.revenue, 'total'],
     ['(−) Tarifas do ML', -l.fee], ['(−) Frete pago no ML', -l.shipping], ['(−) Impostos', -l.tax],
     ['(=) Receita líquida', l.net_revenue, 'subtotal'],
-    ['(−) Custo dos produtos', -l.cost],
+    ['(−) Custo de compra', -(l.purchase_cost ?? l.cost)],
+    ['(−) Custo operacional das vendas', -(l.operational_cost ?? 0)],
     ['(=) Lucro bruto', l.gross_profit, 'subtotal'],
     ...l.expenses.map(x => [`(−) ${x.category}`, -x.amount]),
     ['(=) Resultado do mês', l.result, 'total'],
@@ -669,7 +710,7 @@ function DrePage({ setPage, company, companies }) {
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     {data && (!data.ml_connected || data.missing_cost_products > 0) && <div className="profit-alerts">
       {!data.ml_connected && <button className="source-alert" onClick={() => setPage('Configurações')}><AlertCircle size={16} />O Hub ainda não está conectado ao Mercado Livre: as vendas entram no DRE depois da conexão. Conectar</button>}
-      {data.missing_cost_products > 0 && <button className="source-alert" onClick={() => setPage('Anúncios')}><AlertCircle size={16} />{countLabel(data.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o custo dos produtos está menor do que o real. Associar</button>}
+      {data.missing_cost_products > 0 && <button className="source-alert" onClick={() => setPage('Anúncios')}><AlertCircle size={16} />{countLabel(data.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: lucro, imposto e resultado do mês são estimativas incompletas. Associar</button>}
     </div>}
     <section className="dre-grid">
       <article className="panel dre-panel"><h2>Resultado de {monthLong(month)}</h2>
@@ -677,7 +718,7 @@ function DrePage({ setPage, company, companies }) {
         : l && <table className="dre-table"><tbody>{rows.map(([label, value, kind]) => <tr key={label} className={kind || ''}><td>{label}</td><td className={`num ${kind ? signed(value) : ''}`}>{BRL.format(value)}</td></tr>)}
           <tr className="margin"><td>Margem sobre o faturamento</td><td className={`num ${signed(l.margin)}`}>{PCT(l.margin)}</td></tr></tbody></table>}
       </article>
-      <article className="panel dre-panel"><h2>Despesas operacionais<Info>Gastos da operação que não são custo de produto: aluguel, salários, embalagens, contador, marketing, sistemas... Cada despesa entra no resultado do mês da data informada. Para excluir, clique no X e confirme.</Info></h2>
+      <article className="panel dre-panel"><h2>Outras despesas operacionais<Info>Gastos que ainda não estão no operacional por unidade: aluguel, salários, contador, marketing, sistemas... Não lance novamente o custo operacional já cadastrado nos produtos. Cada despesa entra no resultado do mês da data informada.</Info></h2>
         <ExpenseForm month={month} onSaved={load} company={company} companies={companies} />
         <ul className="expense-list">{(data?.expenses || []).map(x => <ExpenseRow key={x.id} expense={x} onDeleted={load} onError={setError} companies={company === 'all' ? companies : null} />)}</ul>
         {data && !data.expenses.length && <div className="empty-row">Nenhuma despesa lançada neste mês.</div>}
@@ -721,7 +762,7 @@ function ExpenseForm({ month, onSaved, company, companies }) {
 
 
 
-// Imposto de cada empresa: Simples (alíquota fixa sobre a nota) ou Lucro Real (PIS + COFINS e ICMS, conforme cada produto).
+// ICMS estimado por débito menos crédito; demais alíquotas mantêm a regra gerencial sobre o lucro positivo.
 const NO_TAX = { tax_regime: 'simples', tax_rate: null, pis_cofins: null, icms: null };
 function TaxForm({ company, tax, onSaved, onRegime }) {
   const shown = v => v === null ? '' : String(v).replace('.', ',');
@@ -738,7 +779,7 @@ function TaxForm({ company, tax, onSaved, onRegime }) {
   const rateInput = (k, label) => <label key={k}>{label} <span><input inputMode="decimal" value={rates[k]} onChange={e => { setRates(r => ({ ...r, [k]: e.target.value })); setState(''); }} aria-label={`${label} da ${company.name}, em porcentagem`} />%</span></label>;
   return <form className="tax-form" onSubmit={save}>
     <label>Regime<select value={regime} onChange={e => { setRegime(e.target.value); onRegime(e.target.value); setState(''); }} aria-label={`Regime de imposto da ${company.name}`}><option value="simples">Simples (alíquota fixa)</option><option value="real">Lucro Real</option></select></label>
-    {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}</> : rateInput('tax_rate', 'Imposto sobre a nota')}
+    {regime === 'real' ? <>{rateInput('pis_cofins', 'PIS + COFINS')}{rateInput('icms', 'ICMS')}</> : rateInput('tax_rate', 'Imposto sobre o lucro')}
     <button className="secondary" disabled={state === 'Salvando...'}>Salvar</button>{state && <small>{state}</small>}
   </form>;
 }
@@ -774,8 +815,8 @@ function ProductTaxList({ companies, companyId }) {
 
 // Resumo do imposto no card da empresa.
 const taxSummary = t => t.tax_regime === 'real'
-  ? (t.pis_cofins === null || t.icms === null ? 'Lucro Real · falta alíquota' : `Lucro Real · PIS + COFINS ${RATE(t.pis_cofins)} · ICMS ${RATE(t.icms)}`)
-  : (t.tax_rate === null ? 'Imposto não configurado' : `Simples · ${RATE(t.tax_rate)} sobre a nota`);
+  ? (t.pis_cofins === null || t.icms === null ? 'Lucro Real · falta alíquota' : `Lucro Real · PIS + COFINS ${RATE(t.pis_cofins)} · ICMS ${RATE(t.icms)} com débito − crédito`)
+  : (t.tax_rate === null ? 'Imposto não configurado' : `Simples · ${RATE(t.tax_rate)} sobre o lucro positivo`);
 
 function SettingsPage({ live, showToast }) {
   const companies = live?.integrations?.companies || DEMO_COMPANIES;
@@ -798,16 +839,16 @@ function SettingsPage({ live, showToast }) {
     <section className="integration-cards">{companies.map(c => <article className="panel integration-card" key={c.id}><CompanySymbol company={c} size="lg" /><div className="grow"><h2>{c.name}</h2><p>Mercado Livre e Mercado Pago</p><span className={c.connected ? 'connected' : 'disconnected'}><i></i>{c.via_concilia ? (c.connected ? 'Conectada pela conexão do robô do CONCILIA' : 'Aguardando a conexão do robô do CONCILIA') : c.connected ? `Conectado${c.ml_user_id ? ` · conta ${c.ml_user_id}` : ''}` : 'Não conectado'}</span></div>
       {c.via_concilia ? <Info align="right">Esta empresa usa a mesma conta do Mercado Livre que o robô do CONCILIA. O Hub aproveita o acesso que o robô mantém renovado (copiado a cada 5 minutos) e nunca renova sozinho, para não derrubar o robô. Por isso não há botão de conectar aqui.</Info>
         : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section>
-    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>Simples: uma alíquota fixa sobre o total da nota (produtos + frete pago pelo comprador). Lucro Real: PIS + COFINS (9,25% = PIS 1,65% + COFINS 7,6%, não cumulativo) e ICMS sobre cada produto, conforme as marcações de cada um. O lucro, a margem, a Curva ABC e o DRE descontam esse imposto.</Info></h2><p>Clique na empresa para escolher o imposto geral e depois o de cada produto.</p></div></div>
+    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>ICMS estimado: valor vendido × alíquota de ICMS menos custo de compra cadastrado × unidades vendidas × a mesma alíquota. O custo operacional, as tarifas e o frete do vendedor não entram nessa compensação. Exemplo: venda 150 × 18% = 27; compra 132 × 18% = 23,76; diferença = 3,24. Pressupõe que o custo informado corresponda à base com crédito aproveitável da nota de entrada. As demais alíquotas mantêm a regra gerencial sobre o lucro positivo da venda. Saldo negativo de ICMS representa crédito estimado, sem simular reembolso.</Info></h2><p>ICMS: débito da venda − crédito estimado da compra. Clique na empresa para escolher as alíquotas e as marcações dos produtos.</p></div></div>
       <div className="tax-companies">{companies.map(c => <button key={c.id} type="button" className={`tax-company-card${taxCompanyId === c.id ? ' active' : ''}`} aria-expanded={taxCompanyId === c.id} onClick={() => setTaxCompanyId(id => id === c.id ? null : c.id)}>
         <CompanySymbol company={c} /><span className="tax-company-text"><strong>{c.name}</strong><small>{taxSummary(taxOf(c))}</small></span><ChevronDown size={18} /></button>)}</div>
       {taxCompany && <div className="tax-detail" key={`${taxCompany.id}-${taxCompany.tax ? 'live' : 'demo'}`}>
         <h3>1. Imposto geral da {taxCompany.name}</h3>
         <TaxForm company={taxCompany} tax={taxOf(taxCompany)} onSaved={(id, tax) => setSavedTax(t => ({ ...t, [id]: tax }))} onRegime={r => setDraftRegime(d => ({ ...d, [taxCompany.id]: r }))} />
-        <h3>2. Imposto de cada produto<Info>Monofásico: o PIS/COFINS já foi pago na indústria e a revenda não paga. Paga ICMS: desmarque quando o produto tem ICMS ST (já recolhido antes) ou é isento. Num kit, cada produto do anúncio paga o seu imposto sobre a parte dele no valor da venda. Produto "das duas" empresas usa as mesmas marcações nas duas.</Info></h3>
+        <h3>2. Imposto de cada produto<Info>No cálculo do Hub, monofásico desativa PIS/COFINS. Paga ICMS ativa a estimativa de débito na venda menos crédito na compra, usando a mesma alíquota e o custo de compra sem custo operacional. Num kit, o crédito acompanha as unidades de cada componente. Produto "das duas" empresas usa as mesmas marcações nas duas.</Info></h3>
         {regimeOf(taxCompany) === 'real'
           ? <><p className="tax-note">Marque e a mudança já vale para o lucro{taxOf(taxCompany).tax_regime !== 'real' ? ' (depois de salvar o Lucro Real acima)' : ''}.</p><ProductTaxList companies={companies} companyId={taxCompany.id} /></>
-          : <p className="tax-note">No Simples o imposto é a alíquota fixa sobre a nota, igual para todos os produtos. Para marcar monofásico e ICMS por produto, escolha Lucro Real acima.</p>}
+          : <p className="tax-note">No cálculo gerencial do Hub, a alíquota fixa é aplicada sobre o lucro positivo da venda antes do imposto. Para marcar monofásico e ICMS por produto, escolha Lucro Real acima.</p>}
       </div>}
     </section></>;
 }
@@ -819,7 +860,17 @@ function Login({ onLogin, onDemo, offline }) {
 }
 
 function App() {
-  const [page, setPage] = useState(()=>new URLSearchParams(window.location.search).get('integration')?'Configurações':'Dashboard');
+  const [page, setPage] = useState('Dashboard');
+  const [connectionNotice] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('integration') === 'mercadolivre' ? { connected: params.has('connected'), error: params.get('error') } : null;
+  });
+  useEffect(() => {
+    if (!connectionNotice) return;
+    const url = new URL(window.location.href);
+    for (const key of ['integration', 'connected', 'error']) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, '', url);
+  }, []);
   const mainRef=useRef(null);
   const [sidebar, setSidebar] = useState(false);
   const [toast, setToast] = useState(false);
@@ -827,6 +878,7 @@ function App() {
   const [user,setUser]=useState(null);
   const [offline,setOffline]=useState(false);
   const [live,setLive]=useState(null);
+  const [dataRevision,setDataRevision]=useState(0);
   const [savedCompany,setCompany]=useState(()=>{try{return localStorage.getItem('hub-company')||'all'}catch{return 'all'}});
   const companies=live?.integrations?.companies||DEMO_COMPANIES;
   const company=savedCompany==='all'||companies.some(c=>String(c.id)===savedCompany)?savedCompany:'all';
@@ -845,7 +897,7 @@ function App() {
       busy=true;
       try{
         const {cursor}=await api.syncCursor();
-        if(last!==null&&cursor!==last){api.expireCashFlow();const data=await api.load();if(!closed)setLive(data)}
+        if(last!==null&&cursor!==last){api.expireCashFlow();const data=await api.load();if(!closed){setLive(data);setDataRevision(v=>v+1)}}
         last=cursor;
       }catch{}finally{busy=false}
     };
@@ -865,11 +917,11 @@ function App() {
     },root);
     return()=>ctx.revert();
   },[page,company,Boolean(live)]);
-  const login=async(email,password)=>{await api.login(email,password);setAuth(true);setUser(email.trim().toLowerCase());prefetch();await loadLive()};
+  const login=async(email,password)=>{await api.login(email,password);setPage('Dashboard');setAuth(true);setUser(email.trim().toLowerCase());prefetch();await loadLive()};
   const sync=async()=>{if(!live){showToast();return}await api.sync();showToast();setTimeout(()=>loadLive().catch(()=>{}),2500)};
   if(auth===null)return <div className="boot"><RefreshCw className="spin"/> Carregando Hub...</div>;
   if(!auth)return <Login onLogin={login} onDemo={()=>{setOffline(false);setAuth(true)}} offline={offline}/>;
-  const scope={company,companies};
+  const scope={company,companies,revision:dataRevision};
   const pages={
     'Dashboard':()=><ProfitPage key="dashboard" mode="dashboard" setPage={setPage} {...scope}/>,
     'Vendas':()=><ProfitPage key="sales" mode="sales" setPage={setPage} {...scope}/>,
@@ -882,7 +934,7 @@ function App() {
     'Configurações':()=><SettingsPage live={live} showToast={showToast}/>,
   };
   const content=(pages[page]||pages.Dashboard)();
-  return <div className="app"><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} company={company} companies={companies} onCompany={setCompany}/><main ref={mainRef}><div key={company}>{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
+  return <div className="app"><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} company={company} companies={companies} onCompany={setCompany}/><main ref={mainRef}><div key={company}>{connectionNotice?.error && <div className="source-alert"><AlertCircle size={16} />{connectionNotice.error}</div>}{connectionNotice?.connected && <div className="source-alert ok"><Check size={16} />Mercado Livre conectado. As vendas são atualizadas na sincronização.</div>}{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

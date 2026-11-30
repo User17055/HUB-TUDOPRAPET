@@ -7,6 +7,9 @@ require_once __DIR__ . '/MpBankReports.php';
 
 final class MercadoLivre
 {
+    // Limita o lote; contas com o multiget descontinuado usam a consulta individual abaixo.
+    private const ITEMS_PER_REQUEST = 10;
+
     /** Empresa da sincronização em andamento: tudo o que for gravado leva este company_id. */
     private static int $company = 1;
 
@@ -133,8 +136,8 @@ final class MercadoLivre
             foreach($x['attributes']??[] as $a)if($sku===''&&($a['id']??'')==='SELLER_SKU')$sku=trim((string)($a['value_name']??''));
             return $sku;
         };
-        foreach(array_chunk(array_values(array_unique($ids)),20) as $chunk){
-            foreach(Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$chunk),'include_attributes'=>'all']),['headers'=>$headers]) as $wrapper){
+        foreach(array_chunk(array_values(array_unique($ids)),self::ITEMS_PER_REQUEST) as $chunk){
+            foreach(self::listingItems($chunk,$headers,['include_attributes'=>'all']) as $wrapper){
                 $b=$wrapper['body']??[];if(($wrapper['code']??0)!==200||empty($b['id']))continue;
                 $base=['company_id'=>self::$company,'item_id'=>$b['id'],'status'=>$b['status']??null,'listing_type'=>$b['listing_type_id']??null,'logistic_type'=>$b['shipping']['logistic_type']??null,'catalog_listing'=>!empty($b['catalog_listing']),'permalink'=>$b['permalink']??null,'thumbnail'=>ListingPhoto::fromItem($b)];
                 if(empty($b['variations'])){HubRepository::upsertMlListing($base+['variation_id'=>'','title'=>$b['title']??'','sku'=>$skuOf($b),'price'=>$b['price']??null,'available_quantity'=>$b['available_quantity']??null]);$count++;continue;}
@@ -148,6 +151,23 @@ final class MercadoLivre
         return $count;
     }
 
+    /** Multiget pode retornar ResourceDeprecated mesmo quando os mesmos anúncios continuam disponíveis por /items/{id}. */
+    private static function listingItems(array $ids, array $headers, array $params): array
+    {
+        try {
+            return Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$ids)]+$params),['headers'=>$headers]);
+        } catch (Throwable $e) {
+            // Erros de autorização, limite ou rede continuam sendo propagados; só muda a rota quando o lote foi descontinuado.
+            if (!str_contains($e->getMessage(),'ResourceDeprecated')) throw $e;
+        }
+        $items=[];
+        foreach ($ids as $id) {
+            $body=Http::request('GET','https://api.mercadolibre.com/items/'.rawurlencode((string)$id).'?'.http_build_query($params),['headers'=>$headers]);
+            $items[]=['code'=>200,'body'=>$body];
+        }
+        return $items;
+    }
+
     /**
      * Foto, link, preço, estoque e tipo de envio dos anúncios vistos nos pedidos que ainda não têm foto.
      * Precisa da permissão "Publicação e sincronização" no app; sem ela o ML responde 403 e tenta de novo na próxima rodada.
@@ -158,8 +178,8 @@ final class MercadoLivre
         $ids=$db->query('SELECT item_id FROM ml_listings WHERE company_id='.self::$company.' AND (thumbnail IS NULL OR LENGTH(thumbnail)=0) GROUP BY item_id ORDER BY MAX(updated_at) DESC, item_id ASC LIMIT 200')->fetchAll(PDO::FETCH_COLUMN);
         $update=$db->prepare('UPDATE ml_listings SET thumbnail=?,permalink=COALESCE(?,permalink),status=COALESCE(?,status),logistic_type=COALESCE(?,logistic_type),listing_type=COALESCE(?,listing_type),catalog_listing=COALESCE(?,catalog_listing) WHERE company_id=? AND item_id=?');
         $stock=$db->prepare('UPDATE ml_listings SET thumbnail=COALESCE(?,thumbnail),price=COALESCE(?,price),available_quantity=COALESCE(?,available_quantity) WHERE company_id=? AND item_id=? AND variation_id=?');
-        foreach(array_chunk($ids,20) as $chunk){
-            $page=Http::request('GET','https://api.mercadolibre.com/items?'.http_build_query(['ids'=>implode(',',$chunk),'attributes'=>'id,price,status,available_quantity,listing_type_id,catalog_listing,permalink,secure_thumbnail,thumbnail,pictures,shipping,variations']),['headers'=>$headers]);
+        foreach(array_chunk($ids,self::ITEMS_PER_REQUEST) as $chunk){
+            $page=self::listingItems($chunk,$headers,['attributes'=>'id,price,status,available_quantity,listing_type_id,catalog_listing,permalink,secure_thumbnail,thumbnail,pictures,shipping,variations']);
             foreach($page as $w){
                 $b=$w['body']??[];if(($w['code']??0)!==200||empty($b['id']))continue;
                 $pic=ListingPhoto::fromItem($b);

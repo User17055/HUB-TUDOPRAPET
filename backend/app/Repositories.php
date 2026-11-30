@@ -172,7 +172,7 @@ final class HubRepository
     {
         $db=Database::connection();$products=[];$parts=[];
         foreach($db->query('SELECT id,sku,title,cost,extra_cost,monofasico,icms FROM hub_products') as $p)
-            $products[(int)$p['id']]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
+            $products[(int)$p['id']]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'purchase_cost'=>(float)$p['cost'],'operational_cost'=>(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
         foreach($db->query('SELECT item_id,variation_id,product_id,units_per_sale units,0 kit FROM ml_listings WHERE product_id IS NOT NULL
             UNION ALL SELECT item_id,variation_id,product_id,units,1 kit FROM ml_listing_components ORDER BY kit,product_id') as $r)
             if(isset($products[(int)$r['product_id']]))$parts[$r['item_id'].'|'.$r['variation_id']][]=$products[(int)$r['product_id']]+['units'=>(float)$r['units']];
@@ -242,8 +242,10 @@ final class HubRepository
             $r['company_id']=(int)$r['company_id'];$r['product_id']=$r['product_id']===null?null:(int)$r['product_id'];$r['units_per_sale']=(float)$r['units_per_sale'];
             $r['price']=$r['price']===null?null:(float)$r['price'];$r['product_cost']=$r['product_cost']===null?null:(float)$r['product_cost'];$r['product_extra']=$r['product_extra']===null?null:(float)$r['product_extra'];
             // Produtos do anúncio para a tela (mais de um = kit com produtos diferentes) e o custo de cada venda somando todos.
-            $r['components']=array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'name'=>$p['name'],'sku'=>$p['sku'],'cost'=>$p['cost'],'units'=>$p['units']],$parts[$k]??[]);
+            $r['components']=array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'name'=>$p['name'],'sku'=>$p['sku'],'cost'=>$p['cost'],'purchase_cost'=>$p['purchase_cost'],'operational_cost'=>$p['operational_cost'],'units'=>$p['units']],$parts[$k]??[]);
             $r['sale_cost']=self::saleCost($parts[$k]??[]);
+            $r['sale_purchase_cost']=$r['components']?round(array_sum(array_map(static fn($p)=>$p['purchase_cost']*$p['units'],$r['components'])),2):null;
+            $r['sale_operational_cost']=$r['components']?round(array_sum(array_map(static fn($p)=>$p['operational_cost']*$p['units'],$r['components'])),2):null;
             $r['sold_30d']=$sold[$k]['units']??0;$r['revenue_30d']=round($sold[$k]['revenue']??0,2);
         }
         unset($r);
@@ -309,15 +311,20 @@ final class HubRepository
         // shortcut: usa available_quantity do anúncio Full (estoque do Full) — trocar pela API de inventário do Full se precisar de "em processamento".
         $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.permalink,l.status,p.title product_name
             FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE l.logistic_type='fulfillment' AND COALESCE(l.status,'')<>'closed' AND ".self::inCompanies($companies,'l.company_id')." ORDER BY l.available_quantity DESC,l.title")->fetchAll();
-        $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];$parts=self::listingParts();
+        $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'stock_purchase_cost'=>0.0,'stock_operational_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];$parts=self::listingParts();
         foreach($rows as $r){
             $qty=max(0,(int)$r['available_quantity']);$price=$r['price']===null?null:(float)$r['price'];
             $unit=self::saleCost($parts[$r['item_id'].'|'.$r['variation_id']]??[]);
+            $components=$parts[$r['item_id'].'|'.$r['variation_id']]??[];
+            $purchase=$components?array_sum(array_map(static fn($p)=>$p['purchase_cost']*$p['units'],$components)):null;
+            $operational=$components?array_sum(array_map(static fn($p)=>$p['operational_cost']*$p['units'],$components)):null;
             $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'product_name'=>$r['product_name'],
-                'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
+                'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'unit_purchase_cost'=>$purchase===null?null:round($purchase,2),'unit_operational_cost'=>$operational===null?null:round($operational,2),
+                'stock_purchase_cost'=>$purchase===null?null:round($qty*$purchase,2),'stock_operational_cost'=>$operational===null?null:round($qty*$operational,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
             $t['listings']++;$t['units']+=$qty;$t['stock_cost']+=$unit===null?0:$qty*$unit;$t['sale_value']+=$price===null?0:$qty*$price;if($unit===null)$t['without_cost']++;
+            $t['stock_purchase_cost']+=$purchase===null?0:$qty*$purchase;$t['stock_operational_cost']+=$operational===null?0:$qty*$operational;
         }
-        $t['stock_cost']=round($t['stock_cost'],2);$t['sale_value']=round($t['sale_value'],2);
+        foreach(['stock_cost','stock_purchase_cost','stock_operational_cost','sale_value'] as $key)$t[$key]=round($t[$key],2);
         return ['items'=>$items,'totals'=>$t,'listings_synced_at'=>self::syncedAt('ml_listings_synced_at',$companies),'ml_connected'=>self::anyConnected($companies)];
     }
 
@@ -363,7 +370,7 @@ final class HubRepository
         foreach($db->query('SELECT id,company_id,sku,title,cost,extra_cost,monofasico,icms FROM hub_products')->fetchAll() as $p){
             $sku=mb_strtolower(trim((string)$p['sku']));
             if($sku!=='') foreach($companies as $c) if($p['company_id']===null||(int)$p['company_id']===$c)
-                $bySku[$c][$sku]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
+                $bySku[$c][$sku]=['product_id'=>(string)$p['id'],'name'=>$p['title'],'sku'=>$p['sku'],'cost'=>(float)$p['cost']+(float)$p['extra_cost'],'purchase_cost'=>(float)$p['cost'],'operational_cost'=>(float)$p['extra_cost'],'monofasico'=>(bool)$p['monofasico'],'icms'=>(bool)$p['icms']];
         }
         $links=[];$parts=self::listingParts();
         foreach($db->query("SELECT company_id,item_id,variation_id FROM ml_listings WHERE (product_id IS NOT NULL OR link_source='manual') AND ".self::inCompanies($companies,'company_id'))->fetchAll() as $l){
@@ -413,7 +420,7 @@ final class HubRepository
         $value=$stmt->fetchColumn();return $value===false?null:(string)$value;
     }
 
-    /** Imposto da empresa: Simples usa tax_rate sobre a nota; Lucro Real usa PIS + COFINS e ICMS (cada produto diz se paga). null = não informado. */
+    /** ICMS: débito da venda menos crédito da compra; demais regras gerenciais usam alíquotas da empresa. null = não informado. */
     public static function taxSettings(int $company): array
     {
         $num=static fn(string $k)=>($v=self::setting($k.':'.$company))===null?null:(float)$v;

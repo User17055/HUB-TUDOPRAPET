@@ -304,7 +304,7 @@ header .source-menu{left:0;right:auto}
 .seller-chart-footer{display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding:13px 24px;color:var(--muted);font-size:12px;background:#fcfdff}
 .seller-chart-footer span{display:flex;align-items:center;gap:7px}.seller-chart-footer span:last-child{margin-left:auto;font-size:11px}.seller-chart-footer b{font-weight:500;color:var(--ink)}
 .seller-chart-notice,.profit-exclusions{font-size:12px;color:var(--muted);margin:0 24px 14px}
-.summary-strip.profit-costs{grid-template-columns:repeat(4,minmax(0,1fr))}.profit-costs strong{font-size:19px}.profit-costs small{white-space:normal}.profit-exclusions{margin:0 0 18px}
+.summary-strip.profit-costs{grid-template-columns:repeat(5,minmax(0,1fr))}.profit-costs strong{font-size:19px}.profit-costs small{white-space:normal}.profit-exclusions{margin:0 0 18px}
 .cash-panel .finance-chart{padding-left:0;padding-right:0;margin-top:14px}.cash-panel .finance-canvas{min-width:480px!important}
 @media(max-width:1100px){.seller-indicators{grid-template-columns:repeat(2,minmax(0,1fr))}.seller-indicators strong{font-size:25px}.seller-chart-footer span:last-child{margin-left:0}}
 @media(max-width:760px){.seller-indicators{gap:10px}.seller-indicators article{padding:16px 10px}.seller-indicators article>span{font-size:12px}.seller-indicators strong{font-size:21px}.seller-indicators small{font-size:10px}.finance-chart{padding:8px 10px 14px}.finance-chart-tools{gap:8px}.finance-legend{gap:2px 10px}.finance-chart-note span{display:block;margin:4px 0 0}.seller-chart-heading{padding:18px 16px 8px}.seller-chart-heading p{font-size:11px}.seller-chart-footer{padding:12px 16px}.summary-strip.profit-costs{grid-template-columns:repeat(2,minmax(0,1fr))}.profit-costs>div{padding:15px}.profit-costs>div:nth-child(2){border-right:0}.profit-costs>div:nth-child(-n+2){border-bottom:1px solid var(--line)}.profit-costs strong{font-size:17px}}
@@ -462,3 +462,12 @@ img.company-symbol.photo{object-fit:cover;background:#fff;padding:0;box-shadow:0
 .row-thumb{width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;border:1px solid var(--line);flex:none}
 .row-thumb.empty{display:grid;place-items:center;color:#cbd5e1;background:#f8fafc}
 .profit-table td:nth-child(2),.receivables-table td:first-child{text-align:left}
+
+/* Cost breakdown and latest sales */
+.sales-table th,.sales-table td{padding-left:10px;padding-right:10px}.sales-table .thumb-cell{min-width:220px}.sales-table td:nth-child(2){white-space:normal;max-width:320px}
+.sales-table .thumb-cell strong{overflow-wrap:anywhere}
+.cost-caption{white-space:normal;text-align:left;padding:12px 16px;color:var(--muted);font-size:12px;line-height:1.5}
+.cost-operational{color:var(--accent-text);font-weight:700}.recent-sales{margin-bottom:20px}.full-indicators{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1100px){.full-indicators{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.full-indicators{grid-template-columns:1fr}.profit-costs>div{border-bottom:1px solid var(--line)}}
+@media(max-width:700px){.sales-table,.sales-table tbody{display:block;width:100%}.sales-table thead{display:none}.sales-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;padding:16px;border-bottom:1px solid var(--line)}.sales-table tbody td{padding:0;border:0;white-space:normal;min-width:0;text-align:left;font-size:13px}.sales-table tbody td:first-child,.sales-table tbody td:nth-child(2){grid-column:1/-1;max-width:none}.sales-table .sale-date{font-size:12px;color:var(--muted)}.sales-table .thumb-cell{min-width:0}.sales-table .thumb-cell>div{flex:1}.sales-table td[data-label]:before{content:attr(data-label);display:block;font-size:10px;text-transform:uppercase;letter-spacing:.3px;color:var(--muted);font-weight:500;margin-bottom:4px}.sales-table tbody tr:last-child{border-bottom:0}}

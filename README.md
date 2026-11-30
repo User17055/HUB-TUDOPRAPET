@@ -29,6 +29,34 @@ Sem a API PHP disponível, a tela oferece um modo demonstrativo. Em produção, 
 
 ## Backend
 
+### Cálculo gerencial do imposto
+
+No cadastro e nas listagens, o campo `extra_cost` é exibido como **Custo operacional por unidade**. Embalagem, etiqueta e outros gastos por unidade vendida são somados ao custo total e descontados do lucro, sem gerar crédito de ICMS. Exemplo: venda de R$ 150, compra de R$ 132, operacional de R$ 5 e saldo de ICMS de R$ 3,24 resultam em R$ 9,76 antes das tarifas e do frete do vendedor.
+
+Os resultados da API separam `purchase_cost` e `operational_cost`; `cost` continua representando a soma dos dois. A separação aparece nas vendas e seus itens, nos produtos, nos totais do Dashboard, na Curva ABC, nos anúncios, no Full, no DRE e nos arquivos CSV. Em Recebimentos, os custos são informativos por venda e o líquido permanece o repasse oficial. No Full, o operacional é identificado como previsto para vender o estoque. O DRE não desconta novamente o operacional já incluído nas vendas.
+
+O site abre no Dashboard após entrar, recarregar ou retornar da conexão do Mercado Livre. O Dashboard mostra as dez últimas vendas do período, ordenadas por data e hora, e recarrega os dados quando uma sincronização termina. Avisos do retorno da conexão aparecem no Dashboard e os parâmetros de retorno são removidos da URL.
+
+ICMS estimado no modo Lucro Real: `débito = valor dos produtos vendidos × alíquota`; `crédito = custo de compra cadastrado × unidades vendidas × a mesma alíquota`; `saldo = débito − crédito`. Compra de R$ 132 a 18% gera crédito de R$ 23,76; venda de R$ 150 a 18% gera débito de R$ 27,00; diferença de R$ 3,24. Tarifas, frete do vendedor e custo extra não reduzem essa compensação nem geram crédito nessa estimativa. O custo deve representar a base com crédito aproveitável da nota de entrada. Saldo negativo permanece como crédito estimado, sem simular reembolso. Produtos com ICMS desmarcado não geram débito ou crédito estimado.
+
+As demais alíquotas mantêm a regra gerencial anterior sobre `máximo(0, valor dos produtos − (custo + custo extra) × unidades − tarifas − frete do vendedor)`. As marcações de monofásico e ICMS selecionam as parcelas aplicadas no modo Lucro Real. Uma venda com prejuízo após tarifas ainda pode ter saldo de ICMS a descontar. Em kits, cada componente usa seu custo de compra e suas unidades para estimar o crédito. Produtos sem custo ficam sinalizados, com crédito de compra considerado zero: lucro, impostos e DRE são estimativas incompletas até o cadastro ser preenchido. Despesas operacionais do DRE são descontadas depois do lucro das vendas.
+
+### Fotos dos anúncios
+
+A integração consulta `thumbnail`, `secure_thumbnail` e `pictures` no Mercado Livre, incluindo as fotos das variações. O aplicativo que fornece o token de cada empresa precisa da permissão funcional **Publicação e sincronização**, com acesso de leitura. A conta que usa o acesso do CONCILIA depende das permissões desse aplicativo.
+
+Depois de corrigir as permissões, execute no servidor:
+
+```bash
+php backend/bin/sync.php mercadolivre-anuncios
+```
+
+Se a API continuar respondendo `403 / PA_UNAUTHORIZED_RESULT_FROM_POLICIES` depois de salvar a permissão, confira o aplicativo e renove o acesso pelo processo que mantém os tokens da empresa. Em 30/11/2026, os tokens emitidos antes da mudança continuavam bloqueados; a renovação OAuth retornou os novos escopos e restabeleceu a consulta dos anúncios nas duas contas, sem nova autorização pelo navegador.
+
+Na TudoPraPet, renove pelo CONCILIA, preservando sua trava de execução e salvando o novo par de access/refresh token na configuração do robô. Depois execute `php backend/bin/borrow-concilia-token.php` e sincronize os anúncios. O Hub não deve renovar independentemente o acesso compartilhado. Na Pet Delivery, a renovação é mantida pelo próprio Hub. Não exiba tokens em logs ou no terminal.
+
+Outro erro observado foi `403 / ResourceDeprecated` em determinados lotes do multiget, embora os mesmos anúncios respondessem normalmente por `GET /items/{id}`. A integração usa lotes de até 10 e, somente nesse erro de descontinuação, consulta individualmente os anúncios preservando os parâmetros de atributos e fotos. Negativas de autorização continuam sendo propagadas, sem repetir consultas individuais.
+
 As configurações estão documentadas em `.env.example`. O schema inicial está em `backend/database/schema.sql`.
 
 Endpoints financeiros da Olist: `/api/olist/receivables`, `/api/olist/payables`, `/api/olist/sales`, `/api/olist/summary` e `/api/olist/sync`.
