@@ -73,7 +73,8 @@ try {
             foreach(['cost','extra_cost'] as $k) if(isset($body[$k])&&$body[$k]!==''&&!is_numeric($body[$k])) Http::json(['error'=>'Custo inválido.'],422);
             $owner=$body['company_id']??null;
             Http::json(['id'=>HubRepository::saveHubProduct(isset($body['id'])&&$body['id']!==''&&$body['id']!==null?(int)$body['id']:null,$owner===null||$owner===''?null:(int)$owner,
-                (string)($body['sku']??''),(string)($body['title']??''),(float)($body['cost']??0),(float)($body['extra_cost']??0),(bool)($body['monofasico']??false),(bool)($body['icms']??true))]);
+                (string)($body['sku']??''),(string)($body['title']??''),(float)($body['cost']??0),(float)($body['extra_cost']??0),(bool)($body['monofasico']??false),(bool)($body['icms']??true),
+                is_string($body['cost_from']??null)&&$body['cost_from']!==''?$body['cost_from']:null,!empty($body['fix_past']))]);
         }
         if($path==='/hub-products/delete'&&$method==='POST'){csrf();HubRepository::deleteHubProduct((int)($body['id']??0));Http::json(['ok'=>true]);}
         if($path==='/expenses'&&$method==='POST'){

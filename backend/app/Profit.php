@@ -113,8 +113,9 @@ final class Profit
      * @param array<string,array{seller_cost:?float,buyer_cost:?float,logistic_type:?string}> $shipments por shipment_id
      * @param array<string,?list<array{product_id:string,name:string,sku:?string,cost:float,units:float}>> $links por "item_id|variation_id" (null = desvinculado na tela)
      * @param array<string,array{product_id:string,name:string,sku:?string,cost:float}> $bySku custo por SKU (minúsculo)
+     * @param array<string,list<array{from:string,purchase_cost:float,operational_cost:float}>> $costHistory vigência do custo por product_id, em ordem de data
      */
-    public static function mlSales(array $orders, array $shipments, array $links, array $bySku): array
+    public static function mlSales(array $orders, array $shipments, array $links, array $bySku, array $costHistory = []): array
     {
         $groups = [];
         foreach ($orders as $o) {
@@ -137,6 +138,12 @@ final class Profit
                         $lines[] = ['key' => 'ml:' . $listing, 'code' => (string)($i['sku'] ?? ''), 'name' => (string)$i['title'], 'qty' => $qty, 'value' => $value, 'unit_cost' => null, 'item_id' => (string)$i['item_id']];
                         continue;
                     }
+                    // Custo vigente no dia da venda: mudar o custo hoje não altera as vendas anteriores.
+                    foreach ($parts as &$p) if ($history = $costHistory[$p['product_id']] ?? null) {
+                        $c = self::costOn($history, substr((string)$o['sold_at'], 0, 10));
+                        $p = array_replace($p, ['cost' => $c['purchase_cost'] + $c['operational_cost'], 'purchase_cost' => $c['purchase_cost'], 'operational_cost' => $c['operational_cost']]);
+                    }
+                    unset($p);
                     // Kit com produtos diferentes: cada produto vira uma linha (custo e imposto próprios) e leva a parte do valor
                     // proporcional ao seu custo no kit; sem custo informado, proporcional às unidades.
                     $weights = array_map(static fn($p) => $p['cost'] * $p['units'], $parts);
@@ -166,6 +173,14 @@ final class Profit
                 'tags' => array_values(array_unique($tags))];
         }
         return $sales;
+    }
+
+    /** Custo vigente no dia (Y-m-d): a última mudança que começou até o dia; antes da primeira, vale a primeira. $history em ordem de data. */
+    public static function costOn(array $history, string $day): array
+    {
+        $pick = $history[0];
+        foreach ($history as $h) if ($h['from'] <= $day) $pick = $h;
+        return $pick;
     }
 
     /** Estimativa com as bases de compra/venda informadas. Saldo negativo permanece como crédito, sem simular reembolso. */

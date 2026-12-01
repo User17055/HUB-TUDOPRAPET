@@ -270,6 +270,17 @@ CREATE TABLE IF NOT EXISTS hub_products (
   UNIQUE KEY uq_hub_products_sku (sku)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Vigência do custo: cada linha vale de valid_from até a próxima; antes da primeira, vale a primeira. A venda usa o custo do dia dela.
+-- Produto sem linhas usa hub_products.cost em todas as vendas. hub_products.cost guarda o custo vigente hoje.
+CREATE TABLE IF NOT EXISTS hub_product_costs (
+  product_id INT UNSIGNED NOT NULL,
+  valid_from DATE NOT NULL,
+  cost DECIMAL(15,2) NOT NULL DEFAULT 0,
+  extra_cost DECIMAL(15,2) NOT NULL DEFAULT 0,
+  PRIMARY KEY (product_id, valid_from),
+  CONSTRAINT fk_product_cost FOREIGN KEY (product_id) REFERENCES hub_products(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Kit com produtos diferentes: os outros produtos do anúncio, além do principal (ml_listings.product_id). units = unidades em cada venda.
 CREATE TABLE IF NOT EXISTS ml_listing_components (
   item_id VARCHAR(40) NOT NULL,

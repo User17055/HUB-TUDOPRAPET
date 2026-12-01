@@ -7,6 +7,7 @@ import {
 import './styles.css';
 import FinancialChart from './FinancialChart';
 import { profitTimeline } from './chart-data';
+import { centeredPhoto } from './photo';
 import { api, monthRange, currentMonth, parseMoney } from './api';
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -75,7 +76,13 @@ function CompanySymbol({ company, size = 'md' }) {
 // Foto do anúncio do ML numa linha de tabela (sem foto: um ícone no lugar).
 function Thumb({ src }) {
   const [brokenSrc, setBrokenSrc] = useState(null);
-  return src && brokenSrc !== src ? <img className="row-thumb" src={src} alt="" loading="lazy" onError={() => setBrokenSrc(src)} /> : <span className="row-thumb empty" aria-hidden="true"><Package size={16} /></span>;
+  const [centered, setCentered] = useState({});
+  useEffect(() => {
+    let alive = true;
+    if (src) centeredPhoto(src).then(url => { if (alive) setCentered({ src, url }); });
+    return () => { alive = false; };
+  }, [src]);
+  return src && brokenSrc !== src ? <img className="row-thumb" src={centered.src === src ? centered.url : src} alt="" loading="lazy" onError={() => setBrokenSrc(src)} /> : <span className="row-thumb empty" aria-hidden="true"><Package size={16} /></span>;
 }
 
 // Símbolos das empresas de uma linha (ids null = das duas).
@@ -534,7 +541,8 @@ function HubProductsPage({ company, companies }) {
 function ProductForm({ product, onDone, company, companies }) {
   const money = v => v ? Number(v).toFixed(2).replace('.', ',') : '';
   const [form, setForm] = useState({ sku: product?.sku || '', title: product?.title || '', cost: money(product?.cost), extra: money(product?.extra_cost),
-    owner: product ? (product.company_id === null ? '' : String(product.company_id)) : (company === 'all' ? '' : company) });
+    owner: product ? (product.company_id === null ? '' : String(product.company_id)) : (company === 'all' ? '' : company),
+    from: new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }), fixPast: false });
   const [state, setState] = useState(''); const [confirm, setConfirm] = useState(false);
   const set = k => e => { setForm(f => ({ ...f, [k]: e.target.value })); setState(''); };
   const save = async e => {
@@ -543,7 +551,7 @@ function ProductForm({ product, onDone, company, companies }) {
     // O imposto do produto é marcado em Configurações: aqui só é repassado, para salvar o custo não apagar as marcações.
     if (!(cost >= 0) || !(extra >= 0)) { setState('Custo inválido'); return; }
     setState('Salvando...');
-    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra, monofasico: !!product?.monofasico, icms: product ? product.icms : true }); api.expireCashFlow(); onDone(true); }
+    try { await api.saveHubProduct({ id: product?.id ?? null, company_id: form.owner === '' ? null : Number(form.owner), sku: form.sku, title: form.title, cost, extra_cost: extra, monofasico: !!product?.monofasico, icms: product ? product.icms : true, cost_from: form.from, fix_past: form.fixPast }); api.expireCashFlow(); onDone(true); }
     catch (err) { setState(err.message); }
   };
   const remove = async () => {
@@ -557,6 +565,11 @@ function ProductForm({ product, onDone, company, companies }) {
     <label className="grow">Produto<input value={form.title} onChange={set('title')} required maxLength={255} autoFocus /></label>
     <label>Custo de compra (R$/un.)<input inputMode="decimal" value={form.cost} onChange={set('cost')} placeholder="0,00" /></label>
     <label title="Reduz o lucro e não gera crédito de ICMS.">Custo operacional (R$/un.)<input inputMode="decimal" value={form.extra} onChange={set('extra')} placeholder="0,00" /></label>
+    {product && <>
+      <label title="As vendas antes dessa data continuam com o custo antigo.">Custo vale a partir de<input type="date" value={form.from} onChange={set('from')} disabled={form.fixPast} required /></label>
+      <label className="tax-check" title="Use quando o custo estava errado: todas as vendas passam a usar o custo novo."><input type="checkbox" checked={form.fixPast} onChange={e => { setForm(f => ({ ...f, fixPast: e.target.checked })); setState(''); }} />Corrigir também as vendas anteriores</label>
+      {product.cost_history?.length > 1 && <small className="cost-history">Histórico do custo: {product.cost_history.map(h => `${h.from === '2000-01-01' ? 'antes' : `desde ${new Date(`${h.from}T12:00`).toLocaleDateString('pt-BR')}`} ${BRL.format(h.purchase_cost)}${h.operational_cost ? ` + ${BRL.format(h.operational_cost)} operacional` : ''}`).join(' · ')}</small>}
+    </>}
     <div className="link-actions">
       <button className="primary" disabled={state === 'Salvando...'}>Salvar</button><button type="button" className="secondary" onClick={() => onDone(false)}>Cancelar</button>
       {product && <button type="button" className="secondary danger" onClick={remove}>{confirm ? `Confirmar exclusão${product.listings ? ` (${countLabel(product.listings, 'anúncio fica', 'anúncios ficam')} sem produto)` : ''}` : 'Excluir'}</button>}

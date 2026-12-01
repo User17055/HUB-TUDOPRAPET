@@ -112,6 +112,19 @@ $free = array_map(fn($p) => ['cost' => 0.0] + $p, $kit['MLBK|']);
 $freeLines = Profit::mlSales([$kitOrder], $shipments, ['MLBK|' => $free], [])[0]['lines'];
 check(round($freeLines[0]['value'], 2) === 100.0 && round($freeLines[1]['value'], 2) === 200.0);
 
+// Vigência do custo: a venda usa o custo do dia dela; mudar o custo depois não altera as vendas anteriores.
+$history = ['10' => [['from' => '2000-01-01', 'purchase_cost' => 100.0, 'operational_cost' => 2.0], ['from' => '2026-10-06', 'purchase_cost' => 111.0, 'operational_cost' => 0.0]]];
+$before = Profit::compute(Profit::mlSales([$orders[0]], $shipments, [], $bySku, $history), 0.0)['sales'][0];   // vendido em 05/10, 3 un.
+check($before['cost'] === 306.0 && $before['purchase_cost'] === 300.0 && $before['operational_cost'] === 6.0);
+$after = array_replace($orders[0], ['sold_at' => '2026-10-06 08:00:00']);
+check(Profit::compute(Profit::mlSales([$after], $shipments, [], $bySku, $history), 0.0)['sales'][0]['cost'] === 333.0);
+check(Profit::compute(Profit::mlSales([$orders[0]], $shipments, [], $bySku), 0.0)['sales'][0]['cost'] === 333.0);   // sem histórico: custo atual
+check(Profit::costOn($history['10'], '1999-12-31')['purchase_cost'] === 100.0);                                   // antes da primeira: vale a primeira
+// Kit: o custo do dia também decide a divisão do valor entre os produtos.
+$kitHistory = ['1' => [['from' => '2000-01-01', 'purchase_cost' => 10.0, 'operational_cost' => 0.0], ['from' => '2026-10-10', 'purchase_cost' => 30.0, 'operational_cost' => 0.0]]];
+$oldKit = Profit::mlSales([$kitOrder], $shipments, $kit, [], $kitHistory)[0]['lines'];                          // vendido em 09/10: A custa 10
+check($oldKit[0]['unit_cost'] === 10.0 && $oldKit[0]['value'] === 100.0 && $oldKit[1]['value'] === 200.0);
+
 // DRE: despesas somadas por categoria; resultado = lucro bruto − despesas.
 $d = Profit::dre(['revenue' => 1000.0, 'fee' => 100.0, 'shipping' => 50.0, 'tax' => 60.0, 'cost' => 400.0, 'profit' => 390.0],
     [['category' => 'Aluguel', 'amount' => 200.0], ['category' => 'Embalagem', 'amount' => 30.0], ['category' => 'Aluguel', 'amount' => 50.0]]);

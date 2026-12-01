@@ -192,8 +192,45 @@ final class HubRepository
         $rows=Database::connection()->query('SELECT p.id,p.company_id,p.sku,p.title,p.cost,p.extra_cost,p.monofasico,p.icms,
             (SELECT COUNT(*) FROM ml_listings l WHERE l.product_id=p.id)+(SELECT COUNT(*) FROM ml_listing_components k WHERE k.product_id=p.id) listings FROM hub_products p
             WHERE p.company_id IS NULL OR '.self::inCompanies($companies,'p.company_id').' ORDER BY p.title')->fetchAll();
+        $history=self::costHistory();
         return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost'],
-            'monofasico'=>(bool)$r['monofasico'],'icms'=>(bool)$r['icms'],'listings'=>(int)$r['listings']],$rows);
+            'monofasico'=>(bool)$r['monofasico'],'icms'=>(bool)$r['icms'],'listings'=>(int)$r['listings'],'cost_history'=>$history[(string)$r['id']]??[]],$rows);
+    }
+
+    /** Vigência do custo por product_id, em ordem de data (formato do Profit::mlSales). */
+    private static function costHistory(): array
+    {
+        $history=[];
+        foreach(Database::connection()->query('SELECT product_id,valid_from,cost,extra_cost FROM hub_product_costs ORDER BY product_id,valid_from') as $h)
+            $history[(string)$h['product_id']][]=['from'=>(string)$h['valid_from'],'purchase_cost'=>(float)$h['cost'],'operational_cost'=>(float)$h['extra_cost']];
+        return $history;
+    }
+
+    /** Primeiro dia do histórico: o custo gravado com essa data vale para todas as vendas anteriores à mudança seguinte. */
+    private const COST_EPOCH='2000-01-01';
+
+    /**
+     * Grava o custo a partir de $from (null = corrige todas as vendas, apagando o histórico). Na primeira mudança, o custo anterior
+     * fica valendo para as vendas de antes. Custo igual ao vigente na data não cria linha. Depois, o produto guarda o custo vigente hoje.
+     */
+    private static function recordCost(int $id, float $cost, float $extra, ?string $from): void
+    {
+        $db=Database::connection();
+        if($from===null){$db->prepare('DELETE FROM hub_product_costs WHERE product_id=?')->execute([$id]);$from=self::COST_EPOCH;}
+        else{
+            $history=self::costHistory()[(string)$id]??[];
+            if(!$history){
+                $s=$db->prepare('SELECT cost,extra_cost FROM hub_products WHERE id=?');$s->execute([$id]);$old=$s->fetch();
+                if((float)$old['cost']===$cost&&(float)$old['extra_cost']===$extra) return;
+                $db->prepare('INSERT INTO hub_product_costs(product_id,valid_from,cost,extra_cost) VALUES(?,?,?,?)')->execute([$id,self::COST_EPOCH,$old['cost'],$old['extra_cost']]);
+            }else{
+                $now=Profit::costOn($history,$from);
+                if($now['purchase_cost']===$cost&&$now['operational_cost']===$extra) return;
+            }
+        }
+        $db->prepare('INSERT INTO hub_product_costs(product_id,valid_from,cost,extra_cost) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE cost=VALUES(cost),extra_cost=VALUES(extra_cost)')->execute([$id,$from,$cost,$extra]);
+        $today=Profit::costOn(self::costHistory()[(string)$id],date('Y-m-d'));
+        $db->prepare('UPDATE hub_products SET cost=?,extra_cost=? WHERE id=?')->execute([$today['purchase_cost'],$today['operational_cost'],$id]);
     }
 
     public static function searchHubProducts(string $query, array $companies): array
@@ -203,21 +240,31 @@ final class HubRepository
         return array_map(static fn($r)=>['id'=>(int)$r['id'],'company_id'=>$r['company_id']===null?null:(int)$r['company_id'],'sku'=>$r['sku'],'title'=>$r['title'],'cost'=>(float)$r['cost'],'extra_cost'=>(float)$r['extra_cost']],$s->fetchAll());
     }
 
-    /** Cria (id null) ou altera um produto. Empresa null = das duas. Custo e custo extra são por unidade; monofásico e ICMS valem no Lucro Real. */
-    public static function saveHubProduct(?int $id, ?int $company, string $sku, string $title, float $cost, float $extra, bool $monofasico, bool $icms): int
+    /**
+     * Cria (id null) ou altera um produto. Empresa null = das duas. Custo e custo extra são por unidade; monofásico e ICMS valem no Lucro Real.
+     * Na alteração, o custo vale a partir de $costFrom (Y-m-d, padrão hoje) e as vendas anteriores mantêm o custo antigo; $fixPast corrige todas.
+     */
+    public static function saveHubProduct(?int $id, ?int $company, string $sku, string $title, float $cost, float $extra, bool $monofasico, bool $icms, ?string $costFrom = null, bool $fixPast = false): int
     {
-        $sku=trim($sku);$title=trim($title);
+        $sku=trim($sku);$title=trim($title);$costFrom??=date('Y-m-d');
         if($company!==null) self::companyIds((string)$company);
         if($title===''||mb_strlen($title)>255) throw new InvalidArgumentException('Informe o nome do produto.');
         if(mb_strlen($sku)>150) throw new InvalidArgumentException('SKU muito longo.');
         foreach([$cost,$extra] as $v) if(!is_finite($v)||$v<0||$v>1000000) throw new InvalidArgumentException('Custo inválido.');
-        $db=Database::connection();$values=[$company,$sku!==''?$sku:null,$title,round($cost,2),round($extra,2),(int)$monofasico,(int)$icms];
+        $d=DateTimeImmutable::createFromFormat('!Y-m-d',$costFrom);
+        if(!$d||$d->format('Y-m-d')!==$costFrom||$costFrom<self::COST_EPOCH) throw new InvalidArgumentException('Data de vigência do custo inválida.');
+        $db=Database::connection();$cost=round($cost,2);$extra=round($extra,2);
         try{
-            if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost,monofasico,icms) VALUES(?,?,?,?,?,?,?)')->execute($values);return (int)$db->lastInsertId();}
+            if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost,monofasico,icms) VALUES(?,?,?,?,?,?,?)')->execute([$company,$sku!==''?$sku:null,$title,$cost,$extra,(int)$monofasico,(int)$icms]);return (int)$db->lastInsertId();}
             $s=$db->prepare('SELECT 1 FROM hub_products WHERE id=?');$s->execute([$id]);if(!$s->fetchColumn()) throw new InvalidArgumentException('Produto não encontrado.');
             if($company!==null){$s=$db->prepare('SELECT COUNT(*) FROM ml_listings l WHERE l.company_id<>? AND (l.product_id=? OR EXISTS(SELECT 1 FROM ml_listing_components k WHERE k.item_id=l.item_id AND k.variation_id=l.variation_id AND k.product_id=?))');$s->execute([$company,$id,$id]);
                 if((int)$s->fetchColumn()>0) throw new InvalidArgumentException('Há anúncios da outra empresa associados a este produto: desassocie antes ou deixe o produto para as duas empresas.');}
-            $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,cost=?,extra_cost=?,monofasico=?,icms=? WHERE id=?')->execute([...$values,$id]);
+            $db->beginTransaction();
+            try{
+                $db->prepare('UPDATE hub_products SET company_id=?,sku=?,title=?,monofasico=?,icms=? WHERE id=?')->execute([$company,$sku!==''?$sku:null,$title,(int)$monofasico,(int)$icms,$id]);
+                self::recordCost($id,$cost,$extra,$fixPast?null:$costFrom);
+                $db->commit();
+            }catch(Throwable $e){$db->rollBack();throw $e;}
             return $id;
         }catch(PDOException $e){if($e->getCode()==='23000') throw new InvalidArgumentException('Já existe um produto com esse SKU.');throw $e;}
     }
@@ -377,12 +424,12 @@ final class HubRepository
             $k=$l['item_id'].'|'.$l['variation_id'];
             $links[(int)$l['company_id']][$k]=$parts[$k]??null;
         }
-        $sales=[];$taxConfigured=true;
+        $sales=[];$taxConfigured=true;$history=self::costHistory();
         foreach($companies as $c){
             $tax=self::taxSettings($c);$taxConfigured=$taxConfigured&&!in_array(null,$tax['tax_regime']==='real'?[$tax['pis_cofins'],$tax['icms']]:[$tax['tax_rate']],true);
             $real=$tax['tax_regime']==='real'?['pis_cofins'=>(float)$tax['pis_cofins'],'icms'=>(float)$tax['icms']]:null;
             $own=array_values(array_filter($orders,static fn($o)=>(int)$o['company_id']===$c));
-            foreach(Profit::mlSales($own,$shipments,$links[$c]??[],$bySku[$c]??[]) as $sale)$sales[]=$sale+['company_id'=>$c,'tax_rate'=>(float)$tax['tax_rate'],'lucro_real'=>$real];
+            foreach(Profit::mlSales($own,$shipments,$links[$c]??[],$bySku[$c]??[],$history) as $sale)$sales[]=$sale+['company_id'=>$c,'tax_rate'=>(float)$tax['tax_rate'],'lucro_real'=>$real];
         }
         $result=Profit::compute($sales,0.0);
         $result['sales']=array_slice($result['sales'],0,3000);

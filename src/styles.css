@@ -311,7 +311,7 @@ header .source-menu{left:0;right:auto}
 /* Anúncios do ML e vínculo com produtos da Olist */
 .link-button{border:0;background:none;color:inherit;text-decoration:underline;font:inherit;font-weight:700;padding:0 0 0 8px;cursor:pointer}
 .listings-alert{margin:0 0 14px}
-.listing-cell{display:flex;align-items:center;gap:12px;min-width:320px}.listing-cell img,.listing-thumb{width:44px;height:44px;border-radius:8px;object-fit:contain;background:#f4f6fa;flex:none;border:1px solid var(--line)}
+.listing-cell{display:flex;align-items:center;gap:12px;min-width:320px}.listing-cell img,.listing-thumb{width:64px;height:64px;border-radius:8px;object-fit:contain;background:#f4f6fa;flex:none;border:1px solid var(--line)}
 .listing-cell a{color:inherit;text-decoration:none}.listing-cell a:hover{text-decoration:underline}
 .listings-table td small{white-space:normal}.listings-table td.num small{display:block}
 .flag.full{background:#e8f6ee;color:#14804a}
@@ -359,6 +359,7 @@ header{background:var(--bg);border-bottom:0}
 .product-form input,.expense-form input{height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;color:var(--ink);background:#fff;min-width:110px}
 .product-form input:focus,.expense-form input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
 .product-form .link-actions{width:100%}
+.product-form .tax-check{flex-direction:row;height:38px;color:var(--ink)}.product-form .tax-check input{min-width:0;height:16px;padding:0}.product-form .cost-history{width:100%;color:var(--muted)}
 .tax-settings{margin-top:20px;padding:20px 22px}
 .tax-companies{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:14px}
 .tax-company-card{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:left}
@@ -459,7 +460,7 @@ img.company-symbol.photo{object-fit:cover;background:#fff;padding:0;box-shadow:0
 .company-stack img.company-symbol+.company-symbol,.company-stack .company-symbol+img.company-symbol{outline:2px solid #fff}
 .thumb-cell{display:flex;align-items:center;gap:12px;min-width:260px;text-align:left}
 .thumb-cell>div{min-width:0}
-.row-thumb{width:44px;height:44px;border-radius:12px;object-fit:contain;background:#fff;border:1px solid var(--line);flex:none}
+.row-thumb{width:64px;height:64px;border-radius:12px;object-fit:contain;background:#fff;border:1px solid var(--line);flex:none}
 .row-thumb.empty{display:grid;place-items:center;color:#cbd5e1;background:#f8fafc}
 .profit-table td:nth-child(2),.receivables-table td:first-child{text-align:left}
 
