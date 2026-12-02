@@ -12,6 +12,8 @@ require_once __DIR__ . '/app/Http.php';
 require_once __DIR__ . '/app/Profit.php';
 require_once __DIR__ . '/app/Repositories.php';
 require_once __DIR__ . '/app/Integrations.php';
+require_once __DIR__ . '/app/Pdf.php';
+require_once __DIR__ . '/app/Reports.php';
 
 date_default_timezone_set('America/Sao_Paulo');
 if (PHP_SAPI !== 'cli') {

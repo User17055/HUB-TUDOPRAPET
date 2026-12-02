@@ -41,6 +41,15 @@ try {
         header('Location: '.rtrim(Env::require('APP_URL'),'/').'/?integration=mercadolivre&'.$query);exit;
     }
 
+    // PDF do relatório: o link assinado do WhatsApp abre sem login.
+    if(str_starts_with($path,'/relatorios/')&&$method==='GET'){
+        session_write_close();$file=basename($path);$pdf=Reports::pdfFromLink($file);
+        header('Cache-Control: no-store');header('X-Robots-Tag: noindex, nofollow');header('Referrer-Policy: no-referrer');
+        if($pdf===null){http_response_code(404);header('Content-Type: text/plain; charset=utf-8');exit('Link inválido ou vencido. Peça um novo relatório no Hub.');}
+        header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));header('Content-Disposition: inline; filename="relatorio-'.substr($file,0,-37).'.pdf"');
+        echo $pdf;exit;
+    }
+
     requireAuth();
     // Libera o arquivo de sessão logo após a autenticação: sem isso cada requisição esperava a anterior terminar
     // (o PHP trava a sessão), e o painel carregava em fila até estourar o tempo (HTTP 504).
@@ -84,6 +93,10 @@ try {
             HubRepository::addExpense($companies[0],(string)($body['date']??''),(string)($body['category']??''),(string)($body['description']??''),(float)$body['amount']);Http::json(['ok'=>true]);
         }
         if($path==='/expenses/delete'&&$method==='POST'){csrf();HubRepository::deleteExpense((int)($body['id']??0));Http::json(['ok'=>true]);}
+        if($path==='/settings/reports'&&$method==='GET') Http::json(Reports::view());
+        if($path==='/settings/reports'&&$method==='POST'){csrf();Reports::save($body);Http::json(Reports::view());}
+        if($path==='/settings/reports/templates'&&$method==='POST'){csrf();Http::json(['status'=>Reports::templates()]);}
+        if($path==='/settings/reports/send'&&$method==='POST'){csrf();Http::json(['results'=>Reports::sendNow((string)($body['kind']??''))]);}
         if($path==='/settings/profit'&&$method==='POST'){
             csrf();
             if(count($companies)!==1) Http::json(['error'=>'Escolha uma empresa para salvar a alíquota.'],422);

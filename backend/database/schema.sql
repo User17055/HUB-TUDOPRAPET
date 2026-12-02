@@ -230,6 +230,8 @@ CREATE TABLE IF NOT EXISTS ml_listings (
   catalog_listing TINYINT(1) NULL,
   permalink VARCHAR(500) NULL,
   thumbnail VARCHAR(500) NULL,
+  -- Promoção em andamento no ML (ListingPromotion). NULL = sem promoção.
+  promotion_json JSON NULL,
   olist_product_id VARCHAR(150) NULL,
   units_per_sale DECIMAL(10,3) NOT NULL DEFAULT 1,
   link_source VARCHAR(10) NULL,
@@ -313,6 +315,19 @@ CREATE TABLE IF NOT EXISTS companies (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO companies(id,name,short,color) VALUES (1,'Pet Delivery','PD','#f97316'),(2,'TudoPraPet','TP','#2fb371');
+
+-- Relatórios de vendas pelo WhatsApp: um envio por relatório, período (último dia) e número.
+CREATE TABLE IF NOT EXISTS report_sends (
+  kind VARCHAR(10) NOT NULL,
+  ref_date DATE NOT NULL,
+  phone VARCHAR(15) NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  sent TINYINT(1) NOT NULL DEFAULT 0,
+  error VARCHAR(300) NULL,
+  tried_at DATETIME NOT NULL,
+  PRIMARY KEY (kind, ref_date, phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Relatórios oficiais do Mercado Pago (liberações, ajustes e extrato com saldo). Criadas em produção em 20 e 21/11 (deploy/hub-mp-report, deploy/hub-bank).
 CREATE TABLE IF NOT EXISTS mp_account_reports (

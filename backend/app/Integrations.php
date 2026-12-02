@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/ListingPhoto.php';
+require_once __DIR__ . '/ListingPromotion.php';
 require_once __DIR__ . '/MercadoPagoShipping.php';
 require_once __DIR__ . '/MpAccountReports.php';
 require_once __DIR__ . '/MpBankReports.php';
@@ -102,6 +103,7 @@ final class MercadoLivre
         HubRepository::setSetting('ml_orders_synced_at:'.self::$company,date('Y-m-d H:i:s'));
         // Anúncios (preço, estoque, Full) a cada 6 horas; falha aqui não derruba as vendas. O custo inicial pelo SKU roda sempre.
         try{$count+=self::syncListings(self::$company,$headers,$seller);}catch(Throwable $e){error_log('Anúncios do ML: '.$e->getMessage());}
+        try{$count+=self::syncPromotions(self::$company,$headers);}catch(Throwable $e){error_log('Promoções do ML: '.$e->getMessage());}
         try{$count+=self::fillListingDetails($headers);}catch(Throwable $e){error_log('Fotos dos anúncios do ML: '.$e->getMessage());}
         self::refreshProfile($headers);
         HubRepository::autoAssociateListings();
@@ -148,6 +150,39 @@ final class MercadoLivre
             }
         }
         HubRepository::setSetting('ml_listings_synced_at:'.$company,date('Y-m-d H:i:s'));
+        return $count;
+    }
+
+    /** Promoção em andamento de cada anúncio ativo, a cada hora. A falha de um anúncio mantém o que já estava gravado nele. */
+    public static function syncPromotions(int $company, ?array $headers=null, bool $force=false): int
+    {
+        self::$company=$company;$key='ml_promos_synced_at:'.$company;
+        $last=HubRepository::setting($key);
+        if(!$force&&$last&&strtotime($last)>time()-3600)return 0;
+        if($headers===null)$headers=['Authorization: Bearer '.self::token()['access_token'],'Accept: application/json'];
+        $ids=HubRepository::activeListingIds($company);$count=0;$failed=0;$campaigns=true;
+        foreach($ids as $id){
+            $item=rawurlencode((string)$id);
+            try{
+                $price=Http::request('GET','https://api.mercadolibre.com/items/'.$item.'/sale_price?context=channel_marketplace',['headers'=>$headers]);
+                $offers=[];
+                // Nome e prazo da campanha são um complemento: sem eles, o desconto continua aparecendo pelo preço.
+                // A API responde 409 quando está sobrecarregada, então tenta mais uma vez; sem permissão, não insiste nos outros anúncios.
+                for($try=0;$campaigns&&$try<2;$try++)try{
+                    $offers=Http::request('GET','https://api.mercadolibre.com/seller-promotions/items/'.$item.'?app_version=v2',['headers'=>$headers]);break;
+                }catch(Throwable $e){
+                    if(str_contains($e->getMessage(),'HTTP 404'))break;
+                    if(str_contains($e->getMessage(),'HTTP 403')||str_contains($e->getMessage(),'HTTP 401'))$campaigns=false;
+                    if($try===1||!$campaigns)error_log('Campanhas do anúncio '.$id.': '.$e->getMessage());else usleep(500000);
+                }
+                HubRepository::saveListingPromotion($company,(string)$id,ListingPromotion::fromApi($price,$offers));$count++;
+            }catch(Throwable $e){
+                // Sem nenhum sucesso, o problema é do acesso e não de um anúncio: para e tenta na próxima rodada.
+                if($count===0&&++$failed>=3)throw $e;
+                error_log('Promoção do anúncio '.$id.': '.$e->getMessage());
+            }
+        }
+        if($count>0||!$ids)HubRepository::setSetting($key,date('Y-m-d H:i:s'));
         return $count;
     }
 

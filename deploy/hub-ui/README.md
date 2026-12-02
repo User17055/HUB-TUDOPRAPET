@@ -1,6 +1,6 @@
 # Acabamento visual do Hub TudoPraPet
 
-Interface publicada em `https://tudoprapet.191-252-178-205.sslip.io`.
+Interface publicada em `https://hub.saofranciscopet.com.br` (e `https://tudoprapet.191-252-178-205.sslip.io`).
 O frontend disponível na VPS contém apenas os bundles React compilados. Esta
 camada mantém CSS e JavaScript legíveis em `current/deploy/hub-ui`, sem modificar
 o bundle existente. GSAP é reutilizado da aplicação, sem outro download.

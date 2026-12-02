@@ -7,7 +7,7 @@ foreach (preg_split('/;\s*(?:\r?\n|$)/', $sql) ?: [] as $statement) {
     if (trim($statement) !== '') Database::connection()->exec($statement);
 }
 // Colunas novas em tabelas que já existem: o CREATE TABLE IF NOT EXISTS não mexe em tabela existente.
-foreach ([['hub_products', 'monofasico', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER extra_cost'], ['hub_products', 'icms', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER monofasico']] as [$table, $column, $definition]) {
+foreach ([['hub_products', 'monofasico', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER extra_cost'], ['hub_products', 'icms', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER monofasico'], ['ml_listings', 'promotion_json', 'JSON NULL AFTER thumbnail']] as [$table, $column, $definition]) {
     $s = Database::connection()->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?');
     $s->execute([$table, $column]);
     if (!(int)$s->fetchColumn()) Database::connection()->exec("ALTER TABLE {$table} ADD COLUMN {$column} {$definition}");

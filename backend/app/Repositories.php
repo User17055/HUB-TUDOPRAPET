@@ -67,6 +67,22 @@ final class HubRepository
             $x['price']??null,$x['available_quantity']??null,$x['status']??null,$x['listing_type']??null,$x['logistic_type']??null,isset($x['catalog_listing'])?(int)(bool)$x['catalog_listing']:null,$x['permalink']??null,$x['thumbnail']??null]);
     }
 
+    /** Anúncios ativos da empresa, um por item_id (as variações dividem a mesma promoção). Os que saíram do ar perdem a promoção gravada. */
+    public static function activeListingIds(int $company): array
+    {
+        $db=Database::connection();
+        $db->prepare("UPDATE ml_listings SET promotion_json=NULL WHERE company_id=? AND promotion_json IS NOT NULL AND COALESCE(status,'')<>'active'")->execute([$company]);
+        $s=$db->prepare("SELECT DISTINCT item_id FROM ml_listings WHERE company_id=? AND status='active' ORDER BY item_id");
+        $s->execute([$company]);
+        return $s->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public static function saveListingPromotion(int $company, string $itemId, ?array $promotion): void
+    {
+        Database::connection()->prepare('UPDATE ml_listings SET promotion_json=? WHERE company_id=? AND item_id=?')
+            ->execute([$promotion===null?null:json_encode($promotion,JSON_UNESCAPED_UNICODE),$company,$itemId]);
+    }
+
     /** Empresas do Hub com a conta do ML conectada a cada uma. */
     public static function companies(): array
     {
@@ -273,7 +289,7 @@ final class HubRepository
     public static function mlListings(array $companies): array
     {
         $db=Database::connection();
-        $rows=$db->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.status,l.listing_type,l.logistic_type,l.catalog_listing,l.permalink,l.thumbnail,l.product_id,l.units_per_sale,l.link_source,
+        $rows=$db->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.status,l.listing_type,l.logistic_type,l.catalog_listing,l.permalink,l.thumbnail,l.promotion_json,l.product_id,l.units_per_sale,l.link_source,
             p.title product_name,p.sku product_sku,p.cost product_cost,p.extra_cost product_extra
             FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE ".self::inCompanies($companies,'l.company_id'))->fetchAll();
         $sold=[];
@@ -281,24 +297,29 @@ final class HubRepository
             foreach(json_decode((string)$json,true)?:[] as $i){
                 $k=$i['item_id'].'|'.($i['variation_id']??'');
                 $sold[$k]['units']=($sold[$k]['units']??0)+(float)$i['qty'];$sold[$k]['revenue']=($sold[$k]['revenue']??0)+(float)$i['qty']*(float)$i['unit_price'];
+                $sold[$k]['fee']=($sold[$k]['fee']??0)+(float)$i['qty']*(float)($i['sale_fee']??0);
             }
         }
-        $parts=self::listingParts();
+        $parts=self::listingParts();$now=time();
         foreach($rows as &$r){
+            $r['promo']=ListingPromotion::current($r['promotion_json'],$now);unset($r['promotion_json']);
             $k=$r['item_id'].'|'.$r['variation_id'];
             $r['company_id']=(int)$r['company_id'];$r['product_id']=$r['product_id']===null?null:(int)$r['product_id'];$r['units_per_sale']=(float)$r['units_per_sale'];
             $r['price']=$r['price']===null?null:(float)$r['price'];$r['product_cost']=$r['product_cost']===null?null:(float)$r['product_cost'];$r['product_extra']=$r['product_extra']===null?null:(float)$r['product_extra'];
             // Produtos do anúncio para a tela (mais de um = kit com produtos diferentes) e o custo de cada venda somando todos.
-            $r['components']=array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'name'=>$p['name'],'sku'=>$p['sku'],'cost'=>$p['cost'],'purchase_cost'=>$p['purchase_cost'],'operational_cost'=>$p['operational_cost'],'units'=>$p['units']],$parts[$k]??[]);
+            $r['components']=array_map(static fn($p)=>['product_id'=>(int)$p['product_id'],'name'=>$p['name'],'sku'=>$p['sku'],'cost'=>$p['cost'],'purchase_cost'=>$p['purchase_cost'],'operational_cost'=>$p['operational_cost'],'units'=>$p['units'],'monofasico'=>(bool)($p['monofasico']??false),'icms'=>(bool)($p['icms']??true)],$parts[$k]??[]);
             $r['sale_cost']=self::saleCost($parts[$k]??[]);
             $r['sale_purchase_cost']=$r['components']?round(array_sum(array_map(static fn($p)=>$p['purchase_cost']*$p['units'],$r['components'])),2):null;
             $r['sale_operational_cost']=$r['components']?round(array_sum(array_map(static fn($p)=>$p['operational_cost']*$p['units'],$r['components'])),2):null;
             $r['sold_30d']=$sold[$k]['units']??0;$r['revenue_30d']=round($sold[$k]['revenue']??0,2);
+            // Tarifa média cobrada nas vendas do anúncio (% do preço): a calculadora começa por ela.
+            $r['fee_rate_30d']=$r['revenue_30d']>0?round($sold[$k]['fee']/$sold[$k]['revenue']*100,2):null;
         }
         unset($r);
         usort($rows,static fn($a,$b)=>[$b['revenue_30d'],$a['title']]<=>[$a['revenue_30d'],$b['title']]);
         $linked=count(array_filter($rows,static fn($r)=>$r['product_id']!==null));
-        return ['items'=>$rows,'photos_missing'=>count(array_filter($rows,static fn($r)=>empty($r['thumbnail']))),'totals'=>['listings'=>count($rows),'linked'=>$linked,'unlinked'=>count($rows)-$linked,'without_cost'=>count(array_filter($rows,static fn($r)=>$r['sale_cost']===null))],
+        return ['items'=>$rows,'photos_missing'=>count(array_filter($rows,static fn($r)=>empty($r['thumbnail']))),'totals'=>['listings'=>count($rows),'linked'=>$linked,'unlinked'=>count($rows)-$linked,'without_cost'=>count(array_filter($rows,static fn($r)=>$r['sale_cost']===null)),
+                'promo'=>count(array_filter($rows,static fn($r)=>$r['promo']!==null))],'promos_synced_at'=>self::syncedAt('ml_promos_synced_at',$companies),
             'listings_synced_at'=>self::syncedAt('ml_listings_synced_at',$companies),'ml_connected'=>self::anyConnected($companies)];
     }
 
@@ -356,7 +377,7 @@ final class HubRepository
     public static function fullInventory(array $companies): array
     {
         // shortcut: usa available_quantity do anúncio Full (estoque do Full) — trocar pela API de inventário do Full se precisar de "em processamento".
-        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.permalink,l.status,p.title product_name
+        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.promotion_json,l.permalink,l.status,p.title product_name
             FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE l.logistic_type='fulfillment' AND COALESCE(l.status,'')<>'closed' AND ".self::inCompanies($companies,'l.company_id')." ORDER BY l.available_quantity DESC,l.title")->fetchAll();
         $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'stock_purchase_cost'=>0.0,'stock_operational_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];$parts=self::listingParts();
         foreach($rows as $r){
@@ -365,7 +386,7 @@ final class HubRepository
             $components=$parts[$r['item_id'].'|'.$r['variation_id']]??[];
             $purchase=$components?array_sum(array_map(static fn($p)=>$p['purchase_cost']*$p['units'],$components)):null;
             $operational=$components?array_sum(array_map(static fn($p)=>$p['operational_cost']*$p['units'],$components)):null;
-            $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'product_name'=>$r['product_name'],
+            $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'promo'=>ListingPromotion::current($r['promotion_json'],time()),'product_name'=>$r['product_name'],
                 'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'unit_purchase_cost'=>$purchase===null?null:round($purchase,2),'unit_operational_cost'=>$operational===null?null:round($operational,2),
                 'stock_purchase_cost'=>$purchase===null?null:round($qty*$purchase,2),'stock_operational_cost'=>$operational===null?null:round($qty*$operational,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
             $t['listings']++;$t['units']+=$qty;$t['stock_cost']+=$unit===null?0:$qty*$unit;$t['sale_value']+=$price===null?0:$qty*$price;if($unit===null)$t['without_cost']++;
@@ -477,6 +498,32 @@ final class HubRepository
     public static function setSetting(string $key, string $value): void
     {
         Database::connection()->prepare('INSERT INTO settings(setting_key,setting_value) VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)')->execute([$key,$value]);
+    }
+
+    /** Só um processo envia relatórios por vez; a trava cai sozinha no fim da conexão. */
+    public static function lockReports(): bool
+    {
+        return (int)Database::connection()->query("SELECT GET_LOCK('tudoprapet_reports',0)")->fetchColumn()===1;
+    }
+
+    /** @return array<string,array{sent:bool,attempts:int}> por número */
+    public static function reportSends(string $kind, string $refDate): array
+    {
+        $stmt=Database::connection()->prepare('SELECT phone,sent,attempts FROM report_sends WHERE kind=? AND ref_date=?');$stmt->execute([$kind,$refDate]);
+        $sends=[];
+        foreach($stmt->fetchAll() as $r)$sends[(string)$r['phone']]=['sent'=>(bool)$r['sent'],'attempts'=>(int)$r['attempts']];
+        return $sends;
+    }
+
+    public static function recordReport(string $kind, string $refDate, string $phone, string $name, ?string $error): void
+    {
+        Database::connection()->prepare('INSERT INTO report_sends(kind,ref_date,phone,name,sent,error,tried_at) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE attempts=attempts+1,name=VALUES(name),sent=VALUES(sent),error=VALUES(error),tried_at=VALUES(tried_at)')
+            ->execute([$kind,$refDate,$phone,$name,$error===null?1:0,$error,date('Y-m-d H:i:s')]);
+    }
+
+    public static function reportLog(): array
+    {
+        return array_map(static fn($r)=>['sent'=>(bool)$r['sent']]+$r,Database::connection()->query('SELECT kind,ref_date,phone,name,sent,error,tried_at FROM report_sends ORDER BY tried_at DESC LIMIT 10')->fetchAll());
     }
 
     public static function queueEvent(string $provider, string $eventKey, ?string $topic, array $payload): bool

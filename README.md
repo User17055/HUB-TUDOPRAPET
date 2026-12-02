@@ -59,6 +59,18 @@ Na TudoPraPet, renove pelo CONCILIA, preservando sua trava de execução e salva
 
 Outro erro observado foi `403 / ResourceDeprecated` em determinados lotes do multiget, embora os mesmos anúncios respondessem normalmente por `GET /items/{id}`. A integração usa lotes de até 10 e, somente nesse erro de descontinuação, consulta individualmente os anúncios preservando os parâmetros de atributos e fotos. Negativas de autorização continuam sendo propagadas, sem repetir consultas individuais.
 
+### Promoções dos anúncios
+
+A cada hora a sincronização consulta, para cada anúncio ativo, `/items/{id}/sale_price` (preço com desconto) e `/seller-promotions/items/{id}` (campanha e prazo). Só entram promoções em andamento; agendadas e convites não aceitos ficam de fora, e campanhas vencidas somem na leitura. Se a consulta de um anúncio falhar, o último dado dele é mantido. `php backend/bin/sync.php mercadolivre-anuncios` força a consulta.
+
+### Relatórios pelo WhatsApp
+
+Em Configurações > Relatórios ficam os números, o horário e a conexão com a API oficial da Meta (token criptografado na tabela `settings`). `backend/app/Reports.php` roda no fim de `sync.php all`: todo dia envia as vendas do dia anterior e na segunda o fechamento da semana, uma vez por número (`report_sends`), com até 5 tentativas nas 3 horas depois do horário. A mensagem leva o resumo e um link assinado para o PDF completo (`/api/relatorios/…`, `backend/app/Pdf.php`, fonte Poppins em `backend/assets/fonts`), com uma parte separada por empresa e a logo clara no fundo (`backend/assets/logos/<id>.jpg`, JPEG de fundo branco; troque o arquivo para trocar a logo),, que abre sem login, vence 30 dias depois do período e mostra os números do momento em que é aberto. O texto é um modelo aprovado pela Meta (`hub_vendas_diario`, `hub_fechamento_semanal`); se mudar o texto ou as variáveis, mude também o nome do modelo. "Enviado" quer dizer aceito pela Meta: a confirmação de entrega não é acompanhada.
+
+### Calculadora
+
+`src/calculator.js` repete no navegador a regra de imposto de `backend/app/Profit.php`; ao mudar uma, mude a outra. Em Anúncios, o ícone da calculadora preenche preço (o promocional, se houver), custos e a tarifa média cobrada nos últimos 30 dias. O frete é informado à mão.
+
 As configurações estão documentadas em `.env.example`. O schema inicial está em `backend/database/schema.sql`.
 
 Endpoints financeiros da Olist: `/api/olist/receivables`, `/api/olist/payables`, `/api/olist/sales`, `/api/olist/summary` e `/api/olist/sync`.
