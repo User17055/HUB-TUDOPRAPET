@@ -3,13 +3,14 @@ declare(strict_types=1);
 
 /**
  * Relatórios de vendas pelo WhatsApp (API oficial da Meta): todo dia o dia anterior, toda segunda o fechamento da semana.
- * A mensagem leva o resumo e um link para o PDF com tudo. run() é chamado no fim de cada sincronização (a cada 10 minutos). Teste: backend/tests/reports_test.php.
+ * A mensagem cumprimenta quem recebe, diz as vendas, os descontos e o faturamento líquido e leva um botão para o PDF com tudo. run() é chamado no fim de cada sincronização (a cada 10 minutos). Teste: backend/tests/reports_test.php.
  */
 final class Reports
 {
     private const GRAPH = 'https://graph.facebook.com/v26.0/';
     private const HUB_URL = 'https://hub.saofranciscopet.com.br/';
     private const LANGUAGE = 'pt_BR';
+    private const PDF_URL = self::HUB_URL . 'api/relatorios/';
     private const LINK_DAYS = 30; // o link abre sem senha: vence depois desse prazo
     private const MAX_NUMBERS = 10;
     private const MAX_ATTEMPTS = 5;
@@ -17,11 +18,11 @@ final class Reports
     // O texto fica aprovado na Meta com este nome: mudou o texto ou as variáveis, mude também o nome.
     private const TEMPLATES = [
         'daily' => ['name' => 'hub_vendas_diario', 'slug' => 'diario', 'title' => 'Relatório diário de vendas',
-            'body' => "📊 *Relatório diário de vendas*\n\nVendas de {{1}}\nFaturamento: {{2}}\nPedidos: {{3}}\nLucro: {{4}}\nPor empresa: {{5}}\n\nRelatório completo em PDF: {{6}}\n\nRelatório automático do Hub de vendas.",
-            'example' => ['01/12/2026 (terça)', 'R$ 6.180,40', '42', 'R$ 910,22 (14,7%)', 'Pet Delivery R$ 4.100,10 · TudoPraPet R$ 2.080,30', 'https://hub.saofranciscopet.com.br/api/relatorios/diario-2026-12-01-0123456789abcdef0123456789abcdef.pdf']],
+            'body' => "*Bom dia, {{1}}.*\n\nOntem, *{{2}}*, tivemos *{{3}}*.\n\nFaturamento: *{{4}}*\n\n*Descontos*\nTarifas: *{{5}}*\nFrete: *{{6}}*\nImpostos: *{{7}}*\nCusto dos produtos: *{{8}}*\n\n*Faturamento líquido: {{9}}*\n\nO *relatório completo* está no botão abaixo.",
+            'example' => ['Marco', 'terça-feira, 01/12', '8 vendas', 'R$ 1.580,40', 'R$ 210,00', 'R$ 180,00', 'R$ 95,00', 'R$ 620,00', 'R$ 475,40']],
         'weekly' => ['name' => 'hub_fechamento_semanal', 'slug' => 'semanal', 'title' => 'Fechamento da semana',
-            'body' => "🗓️ *Fechamento da semana*\n\nVendas de {{1}}\nFaturamento: {{2}}\nSemana anterior: {{3}}\nPedidos: {{4}}\nDescontos da semana: {{5}}\nLucro: {{6}}\nPor empresa: {{7}}\n\nRelatório completo em PDF: {{8}}\n\nRelatório automático do Hub de vendas.",
-            'example' => ['23/11/2026 a 29/11/2026', 'R$ 41.300,00', 'R$ 38.900,00 (+6,2%)', '289 (ticket médio R$ 142,91)', 'tarifas R$ 5.100,00 · frete R$ 3.200,00 · impostos R$ 1.900,00 · produtos R$ 25.000,00', 'R$ 6.100,00 (14,8%)', 'Pet Delivery R$ 27.000,00 · TudoPraPet R$ 14.300,00', 'https://hub.saofranciscopet.com.br/api/relatorios/semanal-2026-11-29-0123456789abcdef0123456789abcdef.pdf']],
+            'body' => "*Bom dia, {{1}}.*\n\nNa semana de *{{2}}*, tivemos *{{3}}*.\n\nFaturamento: *{{4}}*\n({{5}} semana anterior)\n\n*Descontos*\nTarifas: *{{6}}*\nFrete: *{{7}}*\nImpostos: *{{8}}*\nCusto dos produtos: *{{9}}*\n\n*Faturamento líquido: {{10}}*\n\nO *fechamento completo* está no botão abaixo.",
+            'example' => ['Marco', '23/11 a 29/11', '289 vendas', 'R$ 31.300,00', '6,2% acima da', 'R$ 5.100,00', 'R$ 3.200,00', 'R$ 1.900,00', 'R$ 12.000,00', 'R$ 9.100,00']],
     ];
 
     private const ERRORS = [
@@ -50,12 +51,12 @@ final class Reports
     public static function view(): array
     {
         $today = new DateTimeImmutable('today');
-        $previews = []; $pdfs = [];
+        $previews = []; $pdfs = []; $config = self::config();
         foreach (array_keys(self::TEMPLATES) as $kind) {
-            $previews[$kind] = self::render($kind, self::build($kind, $today));
+            $previews[$kind] = self::render($kind, [self::greeting($config['numbers'][0]['name'] ?? ''), ...self::build($kind, $today)]);
             $pdfs[$kind] = self::link($kind, self::period($kind, $today)[1]);
         }
-        return self::config() + ['has_token' => self::token() !== null, 'previews' => $previews, 'pdfs' => $pdfs, 'log' => HubRepository::reportLog()];
+        return $config + ['has_token' => self::token() !== null, 'previews' => $previews, 'pdfs' => $pdfs, 'log' => HubRepository::reportLog()];
     }
 
     public static function save(array $body): void
@@ -87,7 +88,7 @@ final class Reports
         $config = self::config();
         if (!self::ready($config)) throw new InvalidArgumentException('Salve o Phone Number ID, o token e ao menos um número antes de enviar.');
         $params = self::build($kind, new DateTimeImmutable('today'));
-        return array_map(static fn($n) => ['phone' => $n['phone'], 'name' => $n['name'], 'error' => self::send($kind, $n['phone'], $params, $config)], $config['numbers']);
+        return array_map(static fn($n) => ['phone' => $n['phone'], 'name' => $n['name'], 'error' => self::send($kind, $n, $params, $config)], $config['numbers']);
     }
 
     /** Cria na Meta os modelos que faltam e devolve a situação de cada um. */
@@ -100,8 +101,9 @@ final class Reports
             foreach (self::TEMPLATES as $kind => $t) {
                 $found = self::graph('GET', $url . '?' . http_build_query(['name' => $t['name'], 'fields' => 'name,status,language', 'limit' => 50]), $token);
                 foreach ($found['data'] ?? [] as $row) if (($row['name'] ?? '') === $t['name'] && ($row['language'] ?? '') === self::LANGUAGE) $status[$kind] = (string)$row['status'];
-                $status[$kind] ??= (string)(self::graph('POST', $url, $token, ['name' => $t['name'], 'language' => self::LANGUAGE, 'category' => 'UTILITY', 'components' => [
+                $status[$kind] ??= (string)(self::graph('POST', $url, $token, ['name' => $t['name'], 'language' => self::LANGUAGE, 'category' => 'UTILITY', 'cta_url_link_tracking_opted_out' => true, 'components' => [
                     ['type' => 'BODY', 'text' => $t['body'], 'example' => ['body_text' => [$t['example']]]],
+                    ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Abrir relatório', 'url' => self::PDF_URL . '{{1}}', 'example' => [self::PDF_URL . $t['slug'] . '-2026-11-29-0123456789abcdef0123456789abcdef.pdf']]]],
                 ]])['status'] ?? 'PENDING');
             }
         } catch (RuntimeException $e) { throw new InvalidArgumentException(self::reason($e->getMessage())); }
@@ -124,7 +126,7 @@ final class Reports
             if ($stale && $now < $now->modify($config['time'])->modify('+2 hours')) continue;
             $params = self::build($kind, $now, $stale ? ' (dados incompletos: o Mercado Livre não sincronizou hoje)' : '');
             foreach ($pending as $n) {
-                $error = self::send($kind, $n['phone'], $params, $config);
+                $error = self::send($kind, $n, $params, $config);
                 HubRepository::recordReport($kind, $to, $n['phone'], $n['name'], $error);
                 if ($error === null) $sent++;
             }
@@ -151,41 +153,38 @@ final class Reports
     {
         $all = HubRepository::companyIds('all'); [$from, $to] = self::period($kind, $now);
         $previous = $kind === 'weekly' ? HubRepository::profit(...[...self::period('weekly', $now->modify('-7 days')), $all]) : null;
-        return self::params($kind, HubRepository::profit($from, $to, $all), $previous, HubRepository::companies(), $note);
+        return self::params($kind, HubRepository::profit($from, $to, $all), $previous, $note);
     }
 
-    /** Variáveis do modelo, na ordem. $data e $previous são o retorno de HubRepository::profit(). */
-    public static function params(string $kind, array $data, ?array $previous, array $companies, string $note = ''): array
+    /** Variáveis do texto depois do nome, na ordem, e por último o link do botão. $data e $previous são o retorno de HubRepository::profit(). */
+    public static function params(string $kind, array $data, ?array $previous, string $note = ''): array
     {
-        $t = $data['totals'];
-        $warnings = [];
-        if ($t['missing_cost_products'] > 0) $warnings[] = $t['missing_cost_products'] . ($t['missing_cost_products'] === 1 ? ' produto sem custo' : ' produtos sem custo');
-        if ($t['ml_pending'] > 0) $warnings[] = $t['ml_pending'] . ($t['ml_pending'] === 1 ? ' frete pendente' : ' fretes pendentes');
-        if (!$data['tax_configured']) $warnings[] = 'sem imposto configurado';
-        $profit = self::money($t['profit']) . ' (' . self::decimal($t['margin']) . '%' . ($warnings ? ', ' . implode(', ', $warnings) : '') . ')';
-        // shortcut: soma das vendas devolvidas por profit() (até 3.000 no período), trocar se uma semana passar disso.
-        $byCompany = implode(' · ', array_map(static function (array $c) use ($data) {
-            $sales = array_filter($data['sales'], static fn($s) => (int)$s['company_id'] === (int)$c['id']);
-            return $c['name'] . ' ' . self::money(array_sum(array_column($sales, 'revenue'))) . ' (lucro ' . self::money(array_sum(array_column($sales, 'profit'))) . ')';
-        }, $companies));
+        $t = $data['totals']; $revenue = self::money($t['revenue']); $missing = $t['missing_cost_products'];
+        $sales = $t['orders'] . ($t['orders'] === 1 ? ' venda' : ' vendas');
+        // O faturamento líquido da mensagem é o lucro do Hub: estas parcelas somadas a ele dão o faturamento.
+        $discounts = [self::money($t['fee']), self::money($t['shipping']) . ($t['ml_pending'] > 0 ? ' (parcial)' : ''), self::money($t['tax']) . ($data['tax_configured'] ? '' : ' (não configurados)'), self::money($t['cost']) . ($missing > 0 ? " ({$missing} sem custo)" : '')];
+        $short = static fn(string $date) => date('d/m', strtotime($date));
         if ($kind === 'daily') {
-            $params = [self::day($data['from']) . $note, self::money($t['revenue']), (string)$t['orders'], $profit, $byCompany];
+            $weekday = (int)date('w', strtotime($data['from']));
+            $params = [['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'][$weekday] . ', ' . $short($data['from']) . $note, $sales, $revenue];
         } else {
-            $before = $previous['totals']['revenue'];
-            $change = $before > 0 ? ' (' . ($t['revenue'] >= $before ? '+' : '') . self::decimal(($t['revenue'] / $before - 1) * 100) . '%)' : '';
-            $params = [self::br($data['from']) . ' a ' . self::br($data['to']) . $note, self::money($t['revenue']), self::money($before) . $change,
-                $t['orders'] . ($t['orders'] > 0 ? ' (ticket médio ' . self::money($t['revenue'] / $t['orders']) . ')' : ''),
-                'tarifas ' . self::money($t['fee']) . ' · frete ' . self::money($t['shipping']) . ' · impostos ' . self::money($t['tax']) . ' · produtos ' . self::money($t['cost']), $profit, $byCompany];
+            $before = $previous['totals']['revenue']; $change = $before > 0 ? round(($t['revenue'] / $before - 1) * 100, 1) : 0.0;
+            $params = [$short($data['from']) . ' a ' . $short($data['to']) . $note, $sales, $revenue,
+                $before <= 0 ? 'sem vendas na' : ($change == 0.0 ? 'igual à' : self::decimal(abs($change)) . '% ' . ($change > 0 ? 'acima da' : 'abaixo da'))];
         }
+        array_push($params, ...$discounts, ...[self::money($t['profit'])]);
         $params[] = self::link($kind, $data['to']);
-        return array_map(self::line(...), $params);
+        // Espaço que não quebra: no celular o "R$" ficava em uma linha e o valor na outra.
+        return array_map(static fn($p) => str_replace('R$ ', "R$\u{00A0}", self::line($p)), $params);
     }
+
+    private static function greeting(string $name): string { return self::line($name) ?: 'equipe'; }
 
     /** Endereço público do PDF. A assinatura impede adivinhar ou trocar a data. */
     private static function link(string $kind, string $to): string
     {
         $name = self::TEMPLATES[$kind]['slug'] . '-' . $to;
-        return self::HUB_URL . "api/relatorios/{$name}-" . self::sign($name) . '.pdf';
+        return self::PDF_URL . "{$name}-" . self::sign($name) . '.pdf';
     }
 
     private static function sign(string $name): string { return substr(hash_hmac('sha256', 'relatorio|' . $name, Env::require('APP_KEY')), 0, 32); }
@@ -313,12 +312,14 @@ final class Reports
     }
 
     /** null = aceito pela Meta; texto = motivo da recusa. */
-    private static function send(string $kind, string $phone, array $params, array $config): ?string
+    private static function send(string $kind, array $number, array $params, array $config): ?string
     {
+        $file = basename(array_pop($params)); // o botão já traz o começo do endereço
         try {
-            self::graph('POST', self::GRAPH . $config['phone_number_id'] . '/messages', (string)self::token(), ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $phone, 'type' => 'template',
+            self::graph('POST', self::GRAPH . $config['phone_number_id'] . '/messages', (string)self::token(), ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $number['phone'], 'type' => 'template',
                 'template' => ['name' => self::TEMPLATES[$kind]['name'], 'language' => ['code' => self::LANGUAGE],
-                    'components' => [['type' => 'body', 'parameters' => array_map(static fn($text) => ['type' => 'text', 'text' => $text], $params)]]]]);
+                    'components' => [['type' => 'body', 'parameters' => array_map(static fn($text) => ['type' => 'text', 'text' => $text], [self::greeting($number['name']), ...$params])],
+                        ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $file]]]]]]);
             return null;
         } catch (RuntimeException $e) { return self::reason($e->getMessage()); }
     }

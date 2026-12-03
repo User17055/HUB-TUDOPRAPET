@@ -49,7 +49,7 @@ def api(path):
         t=profit()['totals'];return {'lines':{**t,'net_revenue':round(t['revenue']-t['tax'],2),'gross_profit':t['profit'],'expenses':[],'expenses_total':0.0,'result':t['profit']},'expenses':[],'ml_connected':True,'missing_cost_products':0}
     if path=='/api/ml/receivables':return {'items':[{'company_id':1,'payment_id':'PAY','ref':'RECENTE','sold_at':'2026-11-30 10:00:00','buyer':'Cliente de teste','items':['Produto de teste'],'kind':'sale','gross':150.0,'deductions':0.0,'net':150.0,'release_at':'2026-11-30','status':'released'}],
         'totals':{'released':150.0,'released_count':1,'pending':0.0,'pending_count':0,'unconfirmed_count':0},'pending_all':{'amount':0.0,'count':0,'next_7_days':0},'ml_connected':True}
-    if path=='/api/settings/reports':return {'daily':True,'weekly':True,'time':'08:00','numbers':[{'name':'Financeiro','phone':'5511900000000'}],'phone_number_id':'123456','waba_id':'654321','has_token':True,'pdfs':{'daily':'https://hub.example.invalid/api/relatorios/diario.pdf','weekly':'https://hub.example.invalid/api/relatorios/semanal.pdf'},'previews':{'daily':'*Relatório diário de vendas*\n\nVendas de 01/12/2026 (terça)\nFaturamento: R$ 150,00\nRelatório completo em PDF: https://hub.example.invalid/api/relatorios/diario-2026-12-01-'+'a'*32+'.pdf','weekly':'*Fechamento da semana*\n\nFaturamento: R$ 900,00'},'log':[{'kind':'daily','ref_date':'2026-12-01','phone':'5511900000000','name':'Financeiro','sent':True,'error':None,'tried_at':'2026-12-02 08:00:10'},{'kind':'weekly','ref_date':'2026-11-29','phone':'5511900000000','name':'Financeiro','sent':False,'error':'O modelo ainda não existe ou não foi aprovado pela Meta.','tried_at':'2026-11-30 08:00:10'}]}
+    if path=='/api/settings/reports':return {'daily':True,'weekly':True,'time':'08:00','numbers':[{'name':'Financeiro','phone':'5511900000000'}],'phone_number_id':'123456','waba_id':'654321','has_token':True,'pdfs':{'daily':'https://hub.example.invalid/api/relatorios/diario.pdf','weekly':'https://hub.example.invalid/api/relatorios/semanal.pdf'},'previews':{'daily':'*Bom dia, Financeiro.*\n\nOntem, *terça-feira, 01/12*, tivemos *8 vendas*.\n\nFaturamento: *R$ 1.580,40*\n\n*Descontos*\nTarifas: *R$ 210,00*\nFrete: *R$ 180,00*\nImpostos: *R$ 95,00*\nCusto dos produtos: *R$ 620,00 (7 sem custo)*\n\n*Faturamento líquido: R$ 475,40*\n\nO *relatório completo* está no botão abaixo.','weekly':'*Bom dia, Financeiro.*\n\nNa semana de *23/11 a 29/11*, tivemos *12 vendas*.\n\nFaturamento: *R$ 900,00*\n(6,2% acima da semana anterior)'},'log':[{'kind':'daily','ref_date':'2026-12-01','phone':'5511900000000','name':'Financeiro','sent':True,'error':None,'tried_at':'2026-12-02 08:00:10'},{'kind':'weekly','ref_date':'2026-11-29','phone':'5511900000000','name':'Financeiro','sent':False,'error':'O modelo ainda não existe ou não foi aprovado pela Meta.','tried_at':'2026-11-30 08:00:10'}]}
     if path=='/api/settings/reports/templates':return {'status':{'daily':'APPROVED','weekly':'PENDING'}}
     if path=='/api/settings/reports/send':return {'results':[{'phone':'5511900000000','name':'Financeiro','error':None}]}
     raise AssertionError('Unmocked API request: '+path)
@@ -149,22 +149,54 @@ with sync_playwright() as p:
     expect(page.locator('.receivables-table tbody tr').first).to_contain_text('5,00')
     expect(page.locator('.receivables-table tbody tr').first).to_contain_text('150,00')
     page.locator('aside').get_by_role('button',name='Configurações',exact=True).click()
-    expect(page.get_by_role('heading',name=re.compile('^Configurações'))).to_be_visible()
+    expect(page.get_by_role('heading',name=re.compile('^Contas'))).to_be_visible()
+    sections=page.get_by_role('navigation',name='Seções de Configurações')
+    page.wait_for_timeout(500)
+    assert sections.bounding_box()['x']>=page.locator('aside').bounding_box()['width'] and page.locator('main').bounding_box()['x']>=sections.bounding_box()['x']+sections.bounding_box()['width']
+    page.screenshot(path=str(artifacts/'settings.png'))
+    expect(page.locator('.tax-company-card, .reports')).to_have_count(0);expect(page.locator('.settings-nav')).not_to_contain_text('Todas as empresas')
+    assert page.locator('aside').bounding_box()['width']<=80
+    size=page.viewport_size;page.set_viewport_size({'width':1030,'height':640})
+    assert page.locator('aside nav').evaluate('n=>n.scrollHeight<=n.clientHeight+1'),'Settings rail hides icons at 640px.'
+    for section in ('Impostos','Relatórios','Contas'):
+        sections.get_by_role('button',name=section).click();expect(page.locator('.page-heading h1')).to_contain_text(section)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),f'{section} overflows at 1030px.'
+        page.wait_for_timeout(700);page.screenshot(path=str(artifacts/f'settings-1030-{section}.png'))
+    page.set_viewport_size(size)
+    search=page.get_by_label('Pesquisar configurações');search.fill('whatsapp')
+    expect(sections.get_by_role('button')).to_have_text(['Relatórios']);search.fill('xyz');expect(sections).to_contain_text('Nada encontrado')
+    search.fill('icms');search.press('Enter');expect(page.get_by_role('heading',name=re.compile('^Impostos'))).to_be_visible();expect(sections.get_by_role('button')).to_have_count(3)
+    page.get_by_role('button',name='Voltar',exact=True).click();
+    page.wait_for_timeout(120);page.screenshot(path=str(artifacts/'settings-closing.png'))
+    expect(page.locator('.settings-nav')).to_be_hidden();page.wait_for_timeout(500)
+    size=page.viewport_size;page.set_viewport_size({'width':1366,'height':650});page.wait_for_timeout(300)
+    assert page.locator('aside nav').evaluate('n=>n.scrollHeight<=n.clientHeight+1'),'Sidebar hides items at 650px.'
+    assert not page.locator('aside').evaluate("a=>[...a.querySelectorAll('*')].some(n=>/auto|scroll/.test(getComputedStyle(n).overflowY)&&n.scrollHeight>n.clientHeight+1)"),'Unexpected scrollbar in the sidebar.'
+    page.set_viewport_size(size);page.wait_for_timeout(300)
+    active,mark=page.locator('aside nav button.active').bounding_box(),page.locator('.nav-mark').bounding_box()
+    assert abs(active['y']-mark['y'])<2 and abs(active['width']-mark['width'])<2,'Active mark is off after leaving settings.'
+    assert page.locator('aside').bounding_box()['width']==244
+    page.locator('aside').get_by_role('button',name='Configurações',exact=True).click()
+    page.wait_for_timeout(120);page.screenshot(path=str(artifacts/'settings-opening.png'))
+    sections.get_by_role('button',name='Impostos').click();expect(page.locator('.integration-card')).to_have_count(0)
     page.locator('.tax-company-card').first.click()
     expect(page.get_by_role('heading',name='1. Imposto geral da Empresa de teste',exact=True)).to_be_visible()
+    sections.get_by_role('button',name='Relatórios').click()
     reports=page.locator('.reports')
     expect(reports.get_by_label('WhatsApp com DDD')).to_have_value('(11) 90000-0000')
     expect(reports.locator('.report-log')).to_contain_text('não foi aprovado')
-    expect(reports.get_by_role('link',name='Ver PDF').first).to_have_attribute('href','https://hub.example.invalid/api/relatorios/diario.pdf')
+    expect(reports.get_by_role('link',name='Abrir relatório')).to_have_attribute('href','https://hub.example.invalid/api/relatorios/diario.pdf')
+    expect(reports.locator('.report-chat strong')).to_have_text(['Bom dia, Financeiro.','terça-feira, 01/12','8 vendas','R$ 1.580,40','Descontos','R$ 210,00','R$ 180,00','R$ 95,00','R$ 620,00 (7 sem custo)','Faturamento líquido: R$ 475,40','relatório completo']);reports.locator('.report-preview').screenshot(path=str(artifacts/'report-preview.png'))
     reports.get_by_role('button',name='Adicionar número').click()
     reports.get_by_label('WhatsApp com DDD').nth(1).fill('11911112222')
-    reports.get_by_label('Fechamento da semana').first.uncheck()
+    reports.get_by_role('switch',name='Fechamento da semana').uncheck()
     with page.expect_request(lambda r:r.url.endswith('/settings/reports') and r.method=='POST') as saved:reports.get_by_role('button',name='Salvar relatórios').click()
     sent=saved.value.post_data_json
     assert sent['weekly'] is False and sent['token']=='' and [n['phone'] for n in sent['numbers']]==['(11) 90000-0000','11911112222'],sent
     expect(reports).to_contain_text('Relatórios salvos.')
     reports.get_by_role('button',name='Criar ou verificar modelos').click();expect(reports).to_contain_text('em análise na Meta')
-    with page.expect_request(lambda r:r.url.endswith('/settings/reports/send') and r.post_data_json=={'kind':'weekly'}):reports.get_by_role('button',name='Enviar Fechamento da semana agora').click()
+    reports.get_by_role('button',name='Semanal',exact=True).click();expect(reports.locator('.report-chat')).to_contain_text('R$ 900,00');expect(reports.get_by_role('link',name='Abrir relatório')).to_have_attribute('href','https://hub.example.invalid/api/relatorios/semanal.pdf')
+    with page.expect_request(lambda r:r.url.endswith('/settings/reports/send') and r.post_data_json=={'kind':'weekly'}):reports.get_by_role('button',name='Enviar agora para 1 número').click()
     expect(reports).to_contain_text('Financeiro: enviado');expect(reports.locator('.profit-alerts')).to_be_in_viewport()
     reports.screenshot(path=str(artifacts/'reports.png'))
     page.set_viewport_size({'width':390,'height':844});reports.screenshot(path=str(artifacts/'reports-mobile.png'));page.set_viewport_size({'width':1440,'height':900})
@@ -179,8 +211,14 @@ with sync_playwright() as p:
         for name in ['Dashboard','Vendas','Curva ABC','Recebimentos','DRE','Produtos','Anúncios','Inventário Full','Calculadora','Configurações','Vendas']:
             page.get_by_role('button',name='Abrir menu',exact=True).click()
             page.locator('aside').get_by_role('button',name=name,exact=True).click()
-            expect(page.locator('.page-heading h1')).to_contain_text(name)
+            expect(page.locator('.page-heading h1')).to_contain_text('Contas' if name=='Configurações' else name)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),f'{name} overflows at {width}px.'
+            if name=='Configurações':
+                for section in ('Impostos','Relatórios'):
+                    sections.get_by_role('button',name=section).click();expect(page.locator('.page-heading h1')).to_contain_text(section)
+                    if section=='Relatórios':expect(page.locator('.reports-form')).to_be_visible()
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),f'{section} overflows at {width}px.'
+                page.screenshot(path=str(artifacts/f'settings-{width}.png'))
     expect(page.locator('.sales-table td[data-label="Operacional"]').first).to_be_visible()
     page.screenshot(path=str(artifacts/'sales-mobile.png'),full_page=True)
     ctx.close()
@@ -196,4 +234,4 @@ with sync_playwright() as p:
     ctx.close();browser.close()
 server.shutdown()
 assert not errors,'Browser errors: '+repr(errors)
-print(json.dumps({'state':'browser_checks_passed','checks':['dashboard entry','OAuth return','latest sales order','sales operational cost','CSV costs','ABC','listings','Full','products','DRE','receipts','promotions','shipping filter','period calendar','category suggestions','calculator','reports','sync refresh','mobile','login entry'],'artifacts':str(artifacts)},ensure_ascii=False))
+print(json.dumps({'state':'browser_checks_passed','checks':['dashboard entry','OAuth return','latest sales order','sales operational cost','CSV costs','ABC','listings','Full','products','DRE','receipts','promotions','shipping filter','period calendar','category suggestions','calculator','settings menu','reports','sync refresh','mobile','login entry'],'artifacts':str(artifacts)},ensure_ascii=False))

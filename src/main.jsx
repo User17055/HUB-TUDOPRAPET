@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import gsap from 'gsap';
 import {
-  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Download, FileText, LayoutDashboard, Link2, Menu, Package, Plus, RefreshCw, Search, Settings, ShoppingBag, WalletCards, X, Zap, AlertCircle, TrendingUp, Info as InfoIcon, Percent, CircleCheck, Hourglass, CalendarClock, Boxes, Tag, CircleDollarSign, Calculator
+  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, Download, FileText, LayoutDashboard, Link2, Menu, Package, Plus, RefreshCw, Search, Settings, ShoppingBag, WalletCards, X, Zap, AlertCircle, TrendingUp, Info as InfoIcon, Percent, CircleCheck, Hourglass, CalendarClock, Boxes, Tag, CircleDollarSign, Calculator, Store, MessageCircle
 } from 'lucide-react';
 import './styles.css';
 import './polish.css';
@@ -43,6 +43,13 @@ const NAV = [
   { title: 'VENDAS', items: [['Dashboard', LayoutDashboard], ['Vendas', ShoppingBag], ['Curva ABC', TrendingUp]] },
   { title: 'FINANCEIRO', items: [['Recebimentos', WalletCards], ['DRE', FileText]] },
   { title: 'GERENCIAMENTO', items: [['Produtos', Package], ['Anúncios', Link2], ['Inventário Full', Zap], ['Calculadora', Calculator]] },
+];
+
+// Seções de Configurações, escolhidas no segundo menu lateral.
+const SETTINGS = [
+  ['Contas', Store, 'Cada empresa se conecta à sua própria conta do Mercado Livre (que traz também o Mercado Pago). Ao clicar em Conectar ML, o Mercado Livre pede para autorizar o Hub com a conta que estiver logada no navegador: entre com a conta da empresa certa antes de autorizar. A mesma conta não pode ser ligada às duas empresas. Depois de conectar, vendas, anúncios, fretes e repasses são atualizados sozinhos a cada 10 minutos.'],
+  ['Impostos', Percent, 'ICMS estimado: valor vendido × alíquota de ICMS menos custo de compra cadastrado × unidades vendidas × a mesma alíquota. O custo operacional, as tarifas e o frete do vendedor não entram nessa compensação. Exemplo: venda 150 × 18% = 27; compra 132 × 18% = 23,76; diferença = 3,24. Pressupõe que o custo informado corresponda à base com crédito aproveitável da nota de entrada. As demais alíquotas mantêm a regra gerencial sobre o lucro positivo da venda. Saldo negativo de ICMS representa crédito estimado, sem simular reembolso.'],
+  ['Relatórios', MessageCircle, 'O Hub manda as vendas pelo WhatsApp, usando a API oficial da Meta. A mensagem leva o resumo e um botão para o PDF com tudo que foi vendido; ele abre sem senha e vence em 30 dias. O envio sai na primeira sincronização depois do horário (de 10 em 10 minutos). Se o Mercado Livre ainda não sincronizou no dia, espera até 2 horas para não mandar venda incompleta. Falhas são tentadas de novo até 5 vezes.'],
 ];
 
 // Ícone ⓘ no canto: a explicação detalhada aparece ao passar o mouse, focar pelo teclado ou tocar. align="right" abre para a esquerda (cartões no canto direito).
@@ -150,29 +157,50 @@ function Logo() {
   return <div className="logo"><img className="logo-mark" src="/logo.svg" alt="" width="36" height="36"/><div><strong>Hub de vendas</strong><span>Mercado Livre</span></div></div>;
 }
 
+const userName = user => user ? capitalize(user.split('@')[0].split(/[._-]/)[0]) : 'Administrador';
+
 function Sidebar({ page, setPage, open, setOpen, user, company, companies }) {
-  const name = user ? capitalize(user.split('@')[0].split(/[._-]/)[0]) : 'Administrador';
-  const navRef = useRef(null); const markRef = useRef(null); const placed = useRef(false);
+  const name = userName(user); const rail = page === 'Configurações';
+  const navRef = useRef(null); const markRef = useRef(null); const placed = useRef(false); const wasRail = useRef(false);
   useLayoutEffect(() => {
     const nav = navRef.current, mark = markRef.current; if (!nav || !mark) return;
-    const active = nav.querySelector('button.active');
-    if (!active) { gsap.to(mark, { opacity: 0, duration: motion(.2) }); return; }
-    gsap.to(mark, { y: active.offsetTop, height: active.offsetHeight, opacity: 1, duration: placed.current ? motion(.45) : 0, ease: 'power3.out' });
+    const active = nav.querySelector('button.active'); const expanding = wasRail.current && !rail; wasRail.current = rail;
+    if (!active) { gsap.to(mark, { opacity: 0, duration: motion(.2), overwrite: true }); return; }
+    // Saindo de Configurações, só mede depois que o menu terminou de abrir (as posições mudam durante a animação).
+    gsap.to(mark, { y: () => active.offsetTop, height: () => active.offsetHeight, opacity: 1, duration: placed.current ? motion(.45) : 0, delay: expanding ? motion(.38) : 0, ease: 'power3.out', overwrite: true });
     placed.current = true;
   }, [page]);
   return <aside className={`sidebar ${open ? 'open' : ''}`}>
-    <div className="side-head"><CompanyBrand company={company} companies={companies} /></div>
+    <div className="side-head">{rail ? <Logo /> : <CompanyBrand company={company} companies={companies} />}</div>
     <button className="mobile-close side-mobile-close" aria-label="Fechar menu" onClick={() => setOpen(false)}><X size={20}/></button>
     <nav ref={navRef}><span className="nav-mark" ref={markRef} aria-hidden="true" />
       {NAV.map((group, g) => <React.Fragment key={group.title}><p className={`nav-title${g ? ' space' : ''}`}>{group.title}</p>
-        {group.items.map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => {setPage(label); setOpen(false)}}><Icon size={19}/><span>{label}</span></button>)}
+        {group.items.map(([label, Icon]) => <button key={label} title={rail ? label : undefined} className={page === label ? 'active' : ''} onClick={() => {setPage(label); setOpen(false)}}><Icon size={19}/><span>{label}</span></button>)}
       </React.Fragment>)}
     </nav>
     <div className="side-bottom">
-      <button className={page === 'Configurações' ? 'active' : ''} onClick={()=>{setPage('Configurações'); setOpen(false)}}><Settings size={18}/> Configurações</button>
+      <button title={rail ? 'Configurações' : undefined} className={rail ? 'active' : ''} onClick={()=>{setPage('Configurações'); setOpen(false)}}><Settings size={18}/><span>Configurações</span></button>
       <div className="user"><div>{name.charAt(0)}</div><span><strong>{name}</strong><small>{user || 'Administrador'}</small></span></div>
     </div>
   </aside>
+}
+
+// Segundo menu lateral (o principal encolhe para só ícones). Nas telas menores sobra só a linha de seções, no topo da página.
+function SettingsNav({ open, tab, onTab, onBack, user }) {
+  const [query, setQuery] = useState(''); const needle = normalizeText(query.trim());
+  useEffect(() => { if (!open) setQuery(''); }, [open]);
+  // A busca olha também a explicação da seção: "whatsapp" acha Relatórios e "icms" acha Impostos.
+  const items = SETTINGS.filter(([label, , help]) => normalizeText(`${label} ${help}`).includes(needle));
+  const name = userName(user);
+  return <div className="settings-nav">
+    <div className="settings-nav-head"><button type="button" aria-label="Voltar" onClick={onBack}><ChevronLeft size={20}/></button><strong>Configurações</strong></div>
+    <label className="settings-nav-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && items.length) { onTab(items[0][0]); setQuery(''); } }} placeholder="Pesquisar configurações" aria-label="Pesquisar configurações" /></label>
+    <nav aria-label="Seções de Configurações">
+      {items.map(([label, Icon]) => <button key={label} type="button" className={tab === label ? 'active' : ''} aria-current={tab === label ? 'page' : undefined} onClick={() => onTab(label)}><Icon size={18}/><span>{label}</span></button>)}
+      {!items.length && <p role="status">Nada encontrado.</p>}
+    </nav>
+    <div className="settings-nav-user"><div aria-hidden="true">{name.charAt(0)}</div><span><strong>{name}</strong><small>{user || 'Administrador'}</small></span></div>
+  </div>;
 }
 
 function Header({ onMenu, onSync, company, companies, onCompany, loadedAt }) {
@@ -428,7 +456,7 @@ function ProfitPage({ setPage, mode, company, companies, revision = 0 }) {
       {t.ml_pending > 0 && <Alert icon={Clock3}>{countLabel(t.ml_pending, 'venda ainda sem', 'vendas ainda sem')} o frete consultado: entra na próxima sincronização.</Alert>}
       {t.missing_cost_products > 0 && <Alert>{countLabel(t.missing_cost_products, 'produto vendido está', 'produtos vendidos estão')} sem custo: o anúncio não está associado a um produto com custo. O custo conta como zero; lucro e imposto são estimativas incompletas.{' '}
         {!dashboard && <button className="link-button" onClick={() => setOnlyMissing(v => !v)}>{onlyMissing ? 'Mostrar todos' : 'Ver quais'}</button>}{' '}<button className="link-button" onClick={() => setPage('Anúncios')}>Associar</button></Alert>}
-      {!data.tax_configured && <Alert>{company === 'all' ? 'Falta o imposto de alguma empresa' : 'Falta o imposto desta empresa'}: informe o regime (Simples ou Lucro Real) e as alíquotas em Configurações para o lucro descontar os impostos. <button className="link-button" onClick={() => setPage('Configurações')}>Configurar</button></Alert>}
+      {!data.tax_configured && <Alert>{company === 'all' ? 'Falta o imposto de alguma empresa' : 'Falta o imposto desta empresa'}: informe o regime (Simples ou Lucro Real) e as alíquotas em Configurações para o lucro descontar os impostos. <button className="link-button" onClick={() => setPage('Configurações', 'Impostos')}>Configurar</button></Alert>}
     </div>}
     {dashboard && <ProfitAnalytics data={data} range={range} section="indicators" />}
     {mode === 'abc' ? <AbcCards products={data?.products} /> : <section className="summary-strip profit-costs">{(cards.length ? cards : [['Custo de compra'], ['Custo operacional'], ['Tarifas do ML'], ['Frete pago no ML'], ['Impostos']]).map(([label, value, hint]) =>
@@ -953,7 +981,7 @@ const taxSummary = t => t.tax_regime === 'real'
   ? (t.pis_cofins === null || t.icms === null ? 'Lucro Real · falta alíquota' : `Lucro Real · PIS + COFINS ${RATE(t.pis_cofins)} · ICMS ${RATE(t.icms)} com débito − crédito`)
   : (t.tax_rate === null ? 'Imposto não configurado' : `Simples · ${RATE(t.tax_rate)} sobre o lucro positivo`);
 
-const REPORT_KINDS = [['daily', 'Relatório diário', 'Todo dia, com tudo que foi vendido no dia anterior'], ['weekly', 'Fechamento da semana', 'Toda segunda, com a semana anterior (segunda a domingo)']];
+const REPORT_KINDS = [['daily', 'Relatório diário', 'Todo dia, com tudo que foi vendido no dia anterior', 'Diário'], ['weekly', 'Fechamento da semana', 'Toda segunda, com a semana anterior (segunda a domingo)', 'Semanal']];
 const REPORT_TIMES = Array.from({ length: 14 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 const TEMPLATE_STATUS = { APPROVED: 'aprovado', PENDING: 'em análise na Meta', REJECTED: 'recusado pela Meta', PAUSED: 'pausado pela Meta', DISABLED: 'desativado pela Meta' };
 // Número do Brasil como as pessoas leem; de outro país, com o + na frente.
@@ -962,7 +990,7 @@ const showPhone = p => /^55\d{10,11}$/.test(p) ? p.replace(/^55(\d\d)(\d{4,5})(\
 // Relatórios pelo WhatsApp: o que enviar, para quem, a conexão com a Meta e a prévia com os dados de verdade.
 function ReportsPanel() {
   const [data, setData] = useState(null); const [form, setForm] = useState(null); const [error, setError] = useState('');
-  const [busy, setBusy] = useState(''); const [notice, setNotice] = useState(null); const [templates, setTemplates] = useState(null);
+  const [busy, setBusy] = useState(''); const [notice, setNotice] = useState(null); const [templates, setTemplates] = useState(null); const [shown, setShown] = useState('daily');
   const fill = d => { setData(d); setForm({ daily: d.daily, weekly: d.weekly, time: d.time, numbers: d.numbers.map(n => ({ name: n.name, phone: showPhone(n.phone) })), phone_number_id: d.phone_number_id, waba_id: d.waba_id, token: '' }); };
   useEffect(() => { api.reports().then(fill).catch(e => setError(e.message)); }, []);
   // O botão clicado pode estar longe do aviso.
@@ -975,46 +1003,61 @@ function ReportsPanel() {
   const check = () => run('templates', async () => setTemplates((await api.reportTemplates()).status));
   const send = kind => run(kind, async () => setNotice((await api.sendReport(kind)).results.map(r => ({ ok: !r.error, text: `${r.name || showPhone(r.phone)}: ${r.error || 'enviado'}` }))));
   const ready = !!data && data.has_token && !!data.phone_number_id && data.numbers.length > 0;
-  return <section className="panel tax-settings reports"><div className="panel-head"><div><h2>Relatórios<Info>O Hub manda as vendas pelo WhatsApp, usando a API oficial da Meta. A mensagem leva o resumo e um link para o PDF com tudo que foi vendido; o link abre sem senha e vence em 30 dias. O envio sai na primeira sincronização depois do horário (de 10 em 10 minutos). Se o Mercado Livre ainda não sincronizou no dia, espera até 2 horas para não mandar venda incompleta. Falhas são tentadas de novo até 5 vezes.</Info></h2></div></div>
+  const connected = !!data && data.has_token && !!data.phone_number_id && !!data.waba_id;
+  const on = data ? REPORT_KINDS.filter(([kind]) => data[kind]) : [];
+  const approved = templates && REPORT_KINDS.every(([kind]) => templates[kind] === 'APPROVED');
+  const [title, text] = !on.length ? ['Envio desligado', 'Ligue pelo menos um relatório e salve.']
+    : !ready ? ['Falta configurar o envio', 'Complete os passos abaixo para o envio começar.']
+      : templates && !approved ? ['Esperando a aprovação da Meta', 'O envio funciona quando os modelos forem aprovados.']
+        : ['Envio automático ligado', `${on.map(([, name]) => name).join(' e ')} às ${data.time}.`];
+  const count = data?.numbers.length || 0; const people = count === 1 ? '1 número' : `${count} números`;
+  return <section className="reports">
     {(error || notice) && <div className="profit-alerts" ref={alerts}>{error && <Alert>{error}</Alert>}{notice?.map(n => <Alert key={n.text} icon={n.ok ? Check : AlertCircle} ok={n.ok}>{n.text}</Alert>)}</div>}
     {!form ? !error && <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando relatórios...</div> : <>
-      {!ready && <p className="tax-note">Para começar a enviar: preencha ao menos um número e a conexão com o WhatsApp, e crie os modelos.</p>}
-      <form className="reports-form" onSubmit={save}>
-        <fieldset><legend>1. O que enviar</legend>
-          <div className="report-kinds">{REPORT_KINDS.map(([kind, title, text]) => <label className="tax-check report-kind" key={kind}><input type="checkbox" checked={form[kind]} onChange={e => set(kind, e.target.checked)} /><span><strong>{title}</strong><small>{text}</small></span></label>)}</div>
-          <div className="product-form"><label>Horário<select value={form.time} onChange={e => set('time', e.target.value)}>{REPORT_TIMES.map(t => <option key={t}>{t}</option>)}</select></label></div>
-        </fieldset>
-        <fieldset><legend>2. Quem recebe</legend>
-          {form.numbers.map((n, i) => <div className="product-form report-number" key={i}>
-            <label className="grow">Nome<input value={n.name} maxLength={60} onChange={e => setNumber(i, 'name', e.target.value)} placeholder="Ex.: Financeiro" /></label>
-            <label className="grow">WhatsApp com DDD<input type="tel" inputMode="tel" value={n.phone} onChange={e => setNumber(i, 'phone', e.target.value)} placeholder="(11) 90000-0000" /></label>
-            <button type="button" className="secondary icon-only" aria-label={`Remover ${n.name || n.phone || 'número'}`} onClick={() => set('numbers', form.numbers.filter((_, x) => x !== i))}><X size={16} /></button>
-          </div>)}
-          {form.numbers.length < 10 && <button type="button" className="secondary" onClick={() => set('numbers', [...form.numbers, { name: '', phone: '' }])}><Plus size={16} /> Adicionar número</button>}
-        </fieldset>
-        <fieldset><legend>3. Conexão com o WhatsApp<Info>No painel da Meta (developers.facebook.com), abra o app e entre em WhatsApp &gt; Configuração da API: lá estão o Phone Number ID e o ID da conta do WhatsApp Business. O token deve ser permanente, de um usuário do sistema, com as permissões whatsapp_business_messaging e whatsapp_business_management. Ele fica criptografado no servidor e não aparece mais na tela.</Info></legend>
-          <div className="product-form">
-            <label className="grow">Phone Number ID<input inputMode="numeric" value={form.phone_number_id} onChange={e => set('phone_number_id', e.target.value)} autoComplete="off" /></label>
-            <label className="grow">ID da conta do WhatsApp (WABA)<input inputMode="numeric" value={form.waba_id} onChange={e => set('waba_id', e.target.value)} autoComplete="off" /></label>
-            <label className="grow">Token permanente<input type="password" value={form.token} onChange={e => set('token', e.target.value)} placeholder={data.has_token ? 'Salvo. Preencha só para trocar' : ''} autoComplete="new-password" /></label>
+      <div className="panel report-card report-status">
+        <div className="report-title"><IconBox icon={MessageCircle} size={20} /><div><h2>{title}</h2><p>{text}</p></div></div>
+        <ul>{[['Quem recebe', count > 0, count ? people : 'Nenhum número salvo'], ['WhatsApp', connected, connected ? 'Conectado' : 'Falta conectar'], ['Modelos na Meta', approved, templates ? REPORT_KINDS.map(([kind, , , short]) => `${short}: ${TEMPLATE_STATUS[templates[kind]] || templates[kind]}`).join(' · ') : 'Ainda não conferidos']].map(([label, ok, detail]) => <li key={label} className={ok ? 'ok' : ''}>{ok ? <CircleCheck size={18} /> : <Hourglass size={18} />}<span><strong>{label}</strong><small>{detail}</small></span></li>)}</ul>
+        <button type="button" className="secondary" disabled={!!busy || !data.has_token || !data.waba_id} onClick={check}>{busy === 'templates' ? 'Consultando a Meta...' : 'Criar ou verificar modelos'}</button>
+      </div>
+      <div className="report-grid">
+        <form className="reports-form" onSubmit={save}>
+          <div className="panel report-card" role="group" aria-labelledby="report-what"><h2 id="report-what">O que enviar</h2>
+            {REPORT_KINDS.map(([kind, name, help]) => <label className="tax-check report-kind" key={kind}><span><strong>{name}</strong><small>{help}</small></span><input type="checkbox" role="switch" checked={form[kind]} onChange={e => set(kind, e.target.checked)} /></label>)}
+            <div className="product-form report-kind"><span><strong>Horário</strong><small>Vale para os dois relatórios</small></span><select aria-label="Horário" value={form.time} onChange={e => set('time', e.target.value)}>{REPORT_TIMES.map(t => <option key={t}>{t}</option>)}</select></div>
           </div>
-        </fieldset>
-        <div className="link-actions"><button className="primary" disabled={!!busy}>{busy === 'save' ? 'Salvando...' : 'Salvar relatórios'}</button>
-          <button type="button" className="secondary" disabled={!!busy || !data.has_token || !data.waba_id} onClick={check}>{busy === 'templates' ? 'Consultando a Meta...' : 'Criar ou verificar modelos'}</button>
-          {templates && REPORT_KINDS.map(([kind, title]) => <small key={kind}>{title}: {TEMPLATE_STATUS[templates[kind]] || templates[kind]}</small>)}</div>
-      </form>
-      <h3>Prévia com os dados de agora</h3>
-      <div className="report-previews">{REPORT_KINDS.map(([kind, title]) => <article key={kind}>
-        <p>{data.previews[kind].split(/\*([^*\n]+)\*/).map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}</p>
-        <div className="link-actions"><a className="secondary" href={data.pdfs[kind]} target="_blank" rel="noreferrer"><FileText size={16} /> Ver PDF</a>
-        <button type="button" className="secondary" disabled={!!busy || !ready} onClick={() => send(kind)} aria-label={`Enviar ${title} agora`}>{busy === kind ? 'Enviando...' : `Enviar agora para ${data.numbers.length === 1 ? '1 número' : `${data.numbers.length} números`}`}</button></div>
-      </article>)}</div>
-      {data.log.length > 0 && <><h3>Últimos envios automáticos</h3><ul className="report-log">{data.log.map(l => <li key={`${l.kind}${l.ref_date}${l.phone}`}><span><strong>{l.name || showPhone(l.phone)}</strong> {REPORT_KINDS.find(([kind]) => kind === l.kind)?.[1]}</span><span className={l.sent ? '' : 'negative'}>{l.sent ? 'Enviado' : l.error}</span><time>{l.tried_at.slice(8, 10)}/{l.tried_at.slice(5, 7)} às {l.tried_at.slice(11, 16)}</time></li>)}</ul></>}
+          <div className="panel report-card" role="group" aria-labelledby="report-who"><h2 id="report-who">Quem recebe</h2>
+            {!form.numbers.length && <p className="tax-note">Adicione os números que vão receber os relatórios.</p>}
+            {form.numbers.map((n, i) => <div className="product-form report-number" key={i}>
+              <label className="grow">Nome na mensagem<input value={n.name} maxLength={60} onChange={e => setNumber(i, 'name', e.target.value)} placeholder="Ex.: Marco" /></label>
+              <label className="grow">WhatsApp com DDD<input type="tel" inputMode="tel" value={n.phone} onChange={e => setNumber(i, 'phone', e.target.value)} placeholder="(11) 90000-0000" /></label>
+              <button type="button" className="secondary icon-only" aria-label={`Remover ${n.name || n.phone || 'número'}`} onClick={() => set('numbers', form.numbers.filter((_, x) => x !== i))}><X size={16} /></button>
+            </div>)}
+            {form.numbers.length < 10 && <button type="button" className="secondary" onClick={() => set('numbers', [...form.numbers, { name: '', phone: '' }])}><Plus size={16} /> Adicionar número</button>}
+          </div>
+          <details className="panel report-card" open={!connected}><summary><h2>Conexão com o WhatsApp</h2><small>{connected ? 'Conectado' : 'Falta conectar'}</small><ChevronDown size={18} /></summary>
+            <div className="report-connection">
+              <p className="tax-note">Os dados ficam no painel da Meta, em WhatsApp &gt; Configuração da API.<Info>No painel da Meta (developers.facebook.com), abra o app e entre em WhatsApp &gt; Configuração da API: lá estão o Phone Number ID e o ID da conta do WhatsApp Business. O token deve ser permanente, de um usuário do sistema, com as permissões whatsapp_business_messaging e whatsapp_business_management. Ele fica criptografado no servidor e não aparece mais na tela.</Info></p>
+              <div className="product-form">
+                <label className="grow">Phone Number ID<input inputMode="numeric" value={form.phone_number_id} onChange={e => set('phone_number_id', e.target.value)} autoComplete="off" /></label>
+                <label className="grow">ID da conta do WhatsApp (WABA)<input inputMode="numeric" value={form.waba_id} onChange={e => set('waba_id', e.target.value)} autoComplete="off" /></label>
+                <label className="grow">Token permanente<input type="password" value={form.token} onChange={e => set('token', e.target.value)} placeholder={data.has_token ? 'Salvo. Preencha só para trocar' : ''} autoComplete="new-password" /></label>
+              </div>
+            </div>
+          </details>
+          <div className="link-actions"><button className="primary" disabled={!!busy}>{busy === 'save' ? 'Salvando...' : 'Salvar relatórios'}</button></div>
+        </form>
+        <div className="panel report-card report-preview">
+          <div className="report-preview-head"><h2>Prévia</h2><div className="tabs" role="group" aria-label="Relatório da prévia">{REPORT_KINDS.map(([kind, , , short]) => <button key={kind} type="button" className={shown === kind ? 'active' : ''} aria-pressed={shown === kind} onClick={() => setShown(kind)}>{short}</button>)}</div></div>
+          <div className="report-chat"><div><p>{data.previews[shown].split(/\*([^*\n]+)\*/).map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}</p><a href={data.pdfs[shown]} target="_blank" rel="noreferrer">Abrir relatório</a></div></div>
+          <div className="link-actions"><button type="button" className="secondary" disabled={!!busy || !ready} onClick={() => send(shown)}>{busy === shown ? 'Enviando...' : count ? `Enviar agora para ${people}` : 'Enviar agora'}</button></div>
+        </div>
+      </div>
+      {data.log.length > 0 && <div className="panel report-card"><h2>Últimos envios automáticos</h2><ul className="report-log">{data.log.map(l => <li key={`${l.kind}${l.ref_date}${l.phone}`}><span><strong>{l.name || showPhone(l.phone)}</strong><small>{REPORT_KINDS.find(([kind]) => kind === l.kind)?.[1]}</small></span><span className={l.sent ? 'ok' : 'negative'}>{l.sent ? <><Check size={15} /> Enviado</> : l.error}</span><time>{l.tried_at.slice(8, 10)}/{l.tried_at.slice(5, 7)} às {l.tried_at.slice(11, 16)}</time></li>)}</ul></div>}
     </>}
   </section>;
 }
 
-function SettingsPage({ live, showToast, reload }) {
+function SettingsPage({ tab, live, showToast, reload }) {
   const companies = live?.integrations?.companies || DEMO_COMPANIES;
   const [error, setError] = useState('');
   const [savedTax, setSavedTax] = useState({}); const [taxCompanyId, setTaxCompanyId] = useState(null); const [draftRegime, setDraftRegime] = useState({});
@@ -1025,8 +1068,8 @@ function SettingsPage({ live, showToast, reload }) {
   const params = new URLSearchParams(window.location.search);
   const returned = params.get('integration') === 'mercadolivre';
   const connect = async c => { if (!live) { showToast(); return; } setError(''); try { await api.startMeli(c.id); } catch (err) { setError(err.message); } };
-  return <><section className="page-heading"><div><h1><PageIcon name="Configurações"/>Configurações<Info>Cada empresa se conecta à sua própria conta do Mercado Livre (que traz também o Mercado Pago). Ao clicar em Conectar ML, o Mercado Livre pede para autorizar o Hub com a conta que estiver logada no navegador: entre com a conta da empresa certa antes de autorizar. A mesma conta não pode ser ligada às duas empresas. Depois de conectar, vendas, anúncios, fretes e repasses são atualizados sozinhos a cada 10 minutos.</Info></h1></div></section>
-    {(returned || error || (live && !live.integrations?.configured)) && <div className="profit-alerts">
+  return <><section className="page-heading"><div><h1><PageIcon name="Configurações"/>{tab}<Info>{SETTINGS.find(([label]) => label === tab)[2]}</Info></h1></div></section>
+    {tab === 'Contas' && <>{(returned || error || (live && !live.integrations?.configured)) && <div className="profit-alerts">
       {returned && params.get('connected') && <Alert icon={Check} ok>Mercado Livre conectado. As vendas chegam na próxima sincronização (a cada 10 minutos).</Alert>}
       {returned && params.get('error') && <Alert>{params.get('error')}</Alert>}
       {error && <Alert>{error}</Alert>}
@@ -1034,8 +1077,8 @@ function SettingsPage({ live, showToast, reload }) {
     </div>}
     <section className="integration-cards">{companies.map(c => <article className="panel integration-card" key={c.id}><CompanySymbol company={c} size="lg" /><div className="grow"><h2>{c.name}</h2><p>Mercado Livre e Mercado Pago</p><span className={c.connected ? 'connected' : 'disconnected'}><i></i>{c.via_concilia ? (c.connected ? 'Conectada pela conexão do robô do CONCILIA' : 'Aguardando a conexão do robô do CONCILIA') : c.connected ? `Conectado${c.ml_user_id ? ` · conta ${c.ml_user_id}` : ''}` : 'Não conectado'}</span></div>
       {c.via_concilia ? <Info align="right">Esta empresa usa a mesma conta do Mercado Livre que o robô do CONCILIA. O Hub aproveita o acesso que o robô mantém renovado (copiado a cada 5 minutos) e nunca renova sozinho, para não derrubar o robô. Por isso não há botão de conectar aqui.</Info>
-        : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section>
-    <section className="panel tax-settings"><div className="panel-head"><div><h2>Impostos<Info>ICMS estimado: valor vendido × alíquota de ICMS menos custo de compra cadastrado × unidades vendidas × a mesma alíquota. O custo operacional, as tarifas e o frete do vendedor não entram nessa compensação. Exemplo: venda 150 × 18% = 27; compra 132 × 18% = 23,76; diferença = 3,24. Pressupõe que o custo informado corresponda à base com crédito aproveitável da nota de entrada. As demais alíquotas mantêm a regra gerencial sobre o lucro positivo da venda. Saldo negativo de ICMS representa crédito estimado, sem simular reembolso.</Info></h2><p>ICMS: débito da venda − crédito estimado da compra. Clique na empresa para escolher as alíquotas e as marcações dos produtos.</p></div></div>
+        : <button className={c.connected ? 'secondary' : 'primary'} disabled={!!live && !live.integrations?.configured} onClick={() => connect(c)}>{c.connected ? 'Reconectar' : 'Conectar ML'}</button>}</article>)}</section></>}
+    {tab === 'Impostos' && <section className="panel tax-settings"><div className="panel-head"><div><p>ICMS: débito da venda − crédito estimado da compra. Clique na empresa para escolher as alíquotas e as marcações dos produtos.</p></div></div>
       <div className="tax-companies">{companies.map(c => <button key={c.id} type="button" className={`tax-company-card${taxCompanyId === c.id ? ' active' : ''}`} aria-expanded={taxCompanyId === c.id} onClick={() => setTaxCompanyId(id => id === c.id ? null : c.id)}>
         <CompanySymbol company={c} /><span className="tax-company-text"><strong>{c.name}</strong><small>{taxSummary(taxOf(c))}</small></span><ChevronDown size={18} /></button>)}</div>
       {taxCompany && <div className="tax-detail" key={`${taxCompany.id}-${taxCompany.tax ? 'live' : 'demo'}`}>
@@ -1046,8 +1089,8 @@ function SettingsPage({ live, showToast, reload }) {
           ? <><p className="tax-note">Marque e a mudança já vale para o lucro{taxOf(taxCompany).tax_regime !== 'real' ? ' (depois de salvar o Lucro Real acima)' : ''}.</p><ProductTaxList companies={companies} companyId={taxCompany.id} /></>
           : <p className="tax-note">No cálculo gerencial do Hub, a alíquota fixa é aplicada sobre o lucro positivo da venda antes do imposto. Para marcar monofásico e ICMS por produto, escolha Lucro Real acima.</p>}
       </div>}
-    </section>
-    {live && <ReportsPanel />}</>;
+    </section>}
+    {tab === 'Relatórios' && (live ? <ReportsPanel /> : <Alert>Os relatórios aparecem com a API conectada.</Alert>)}</>;
 }
 
 // Simulação de uma venda: lucro, margem e preço mínimo, com o imposto da empresa. Da tela Anúncios já chega preenchida.
@@ -1070,7 +1113,7 @@ function CalculatorPage({ listing, onClear, setPage, company, companies }) {
   return <>
     <section className="page-heading"><div><h1><PageIcon name="Calculadora"/>Calculadora<Info>Simula uma venda no Mercado Livre: quanto sobra e qual preço dá a margem que você quer. O imposto segue o regime e as alíquotas da empresa em Configurações, com a mesma regra usada nas vendas. Nada aqui altera o anúncio. Na tela Anúncios, o ícone da calculadora traz preço, custos e a tarifa média cobrada nos últimos 30 dias.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Escolher anúncio</button></section>
     {listing && <div className="panel calc-listing"><Thumb src={listing.thumbnail} /><div><strong>{listing.title}</strong><small>{listing.item_id} · SKU {listing.sku || '—'}</small><span className="ml-tags"><PromoTags promo={listing.promo} /></span></div><button className="secondary" onClick={onClear}>Limpar</button></div>}
-    {(real ? tax.icms === null || tax.pis_cofins === null : tax.tax_rate === null) && <Alert>Falta a alíquota desta empresa: o lucro abaixo ainda não desconta todos os impostos. <button className="link-button" onClick={() => setPage('Configurações')}>Configurar</button></Alert>}
+    {(real ? tax.icms === null || tax.pis_cofins === null : tax.tax_rate === null) && <Alert>Falta a alíquota desta empresa: o lucro abaixo ainda não desconta todos os impostos. <button className="link-button" onClick={() => setPage('Configurações', 'Impostos')}>Configurar</button></Alert>}
     {listing && !parts.length && <Alert>Este anúncio não está associado a um produto: informe os custos à mão.</Alert>}
     <section className="dre-grid">
       <article className="panel dre-panel"><h2>Dados da venda</h2>
@@ -1102,7 +1145,9 @@ function Login({ onLogin, onDemo, offline }) {
 }
 
 function App() {
-  const [page, setPage] = useState('Dashboard');
+  const [page, setPageName] = useState('Dashboard'); const [tab, setTab] = useState(SETTINGS[0][0]);
+  const [backTo, setBackTo] = useState('Dashboard'); const inSettings = page === 'Configurações';
+  const setPage = (name, section = SETTINGS[0][0]) => { if (!inSettings) setBackTo(page); setPageName(name); setTab(section); };
   const [connectionNotice] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('integration') === 'mercadolivre' ? { connected: params.has('connected'), error: params.get('error') } : null;
@@ -1161,7 +1206,7 @@ function App() {
       if(boxes.length)gsap.from(boxes,{opacity:0,scale:.55,rotate:-8,duration:.55,ease:'back.out(2.2)',stagger:.05,delay:.12,clearProps:'opacity,transform'});
     },root);
     return()=>ctx.revert();
-  },[page,company,Boolean(live)]);
+  },[page,tab,company,Boolean(live)]);
   const login=async(email,password)=>{await api.login(email,password);setPage('Dashboard');setAuth(true);setUser(email.trim().toLowerCase());prefetch();await loadLive()};
   const sync=async()=>{if(!live){showToast();return}await api.sync();showToast();setTimeout(()=>loadLive().catch(()=>{}),2500)};
   if(auth===null)return <div className="boot"><RefreshCw className="spin"/> Carregando Hub...</div>;
@@ -1177,10 +1222,10 @@ function App() {
     'Anúncios':()=><ListingsPage setPage={setPage} onCalculate={x=>{setCalcListing(x);setPage('Calculadora');window.scrollTo(0,0)}} {...scope}/>,
     'Inventário Full':()=><FullPage setPage={setPage} {...scope}/>,
     'Calculadora':()=><CalculatorPage key={calcListing?`${calcListing.item_id}|${calcListing.variation_id}`:'livre'} listing={calcListing} onClear={()=>setCalcListing(null)} setPage={setPage} {...scope}/>,
-    'Configurações':()=><SettingsPage live={live} showToast={showToast} reload={loadLive}/>,
+    'Configurações':()=><SettingsPage tab={tab} live={live} showToast={showToast} reload={loadLive}/>,
   };
   const content=(pages[page]||pages.Dashboard)();
-  return <div className="app"><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} company={company} companies={companies} onCompany={c=>{setCompany(c);setCalcListing(null)}} loadedAt={loadedAt}/><main ref={mainRef}><div key={company}>{connectionNotice?.error && <Alert>{connectionNotice.error}</Alert>}{connectionNotice?.connected && <Alert icon={Check} ok>Mercado Livre conectado. As vendas são atualizadas na sincronização.</Alert>}{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
+  return <div className={`app${inSettings?' in-settings':''}`}><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} company={company} companies={companies} onCompany={c=>{setCompany(c);setCalcListing(null)}} loadedAt={loadedAt}/><SettingsNav open={inSettings} tab={tab} onTab={t=>{setTab(t);window.scrollTo(0,0)}} onBack={()=>setPage(backTo)} user={user}/><main ref={mainRef}><div key={company}>{connectionNotice?.error && <Alert>{connectionNotice.error}</Alert>}{connectionNotice?.connected && <Alert icon={Check} ok>Mercado Livre conectado. As vendas são atualizadas na sincronização.</Alert>}{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

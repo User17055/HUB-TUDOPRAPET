@@ -79,13 +79,17 @@ foreach ([0, 2, 60] as $orders) {
     HubRepository::$orders = $orders;
     foreach (['daily', 'weekly'] as $kind) {
         $data = HubRepository::profit('2026-11-23', $kind === 'daily' ? '2026-11-23' : '2026-11-29', [1, 2]);
-        $params = Reports::params($kind, $data, $data, HubRepository::companies(), ' (dados incompletos: o Mercado Livre não sincronizou hoje)');
-        $text = Reports::render($kind, $params);
+        $params = Reports::params($kind, $data, $data, ' (dados incompletos: o Mercado Livre não sincronizou hoje)');
+        $text = Reports::render($kind, ['Marco', ...$params]);
         check(!str_contains($text, '{{') && mb_strlen($text) <= 1024, "{$kind} com {$orders} vendas cabe (" . mb_strlen($text) . ')');
         foreach ($params as $p) check($p !== '' && !preg_match('/[\n\r\t]| {2}/', $p), "variável em uma linha: {$p}");
-        check((bool)preg_match('#PDF: https://hub\.saofranciscopet\.com\.br/api/relatorios/(diario-2026-11-23|semanal-2026-11-29)-[a-f0-9]{32}\.pdf\n#', $text), 'mensagem leva o link do PDF');
-        if ($orders === 0) check(str_contains($text, 'Faturamento: R$ 0,00'), 'dia sem venda');
-        if ($orders === 2) check(str_contains($text, 'R$ 1.234,50 (14,7%, 1 produto sem custo)') && str_contains($text, 'lucro -R$ 5,50'), 'valores em português');
+        check((bool)preg_match('#^https://hub\.saofranciscopet\.com\.br/api/relatorios/(diario-2026-11-23|semanal-2026-11-29)-[a-f0-9]{32}\.pdf$#', end($params)) && !str_contains($text, 'http'), 'link só no botão');
+        check(str_starts_with($text, "*Bom dia, Marco.*\n\n") && !preg_match('/[\x{2600}-\x{1FAFF}]/u', $text), 'cumprimenta pelo nome, sem ícones');
+        $plain = str_replace("\u{00A0}", ' ', $text); check(!str_contains($text, 'R$ '), 'R$ não se separa do valor');
+        if ($orders === 2) check(str_contains($plain, $kind === 'daily' ? "Ontem, *segunda-feira, 23/11 (dados incompletos: o Mercado Livre não sincronizou hoje)*, tivemos *2 vendas*.\n\nFaturamento: *R$ 200,00*\n" : "tivemos *2 vendas*.\n\nFaturamento: *R$ 200,00*\n(igual à semana anterior)\n") && str_contains($plain, "*Descontos*\nTarifas: *R$ 10,00*\nFrete: *R$ 5,00*\nImpostos: *R$ 3,00*\nCusto dos produtos: *R$ 120,00 (1 sem custo)*\n\n*Faturamento líquido: R$ 1.234,50*\n"), 'texto da mensagem: ' . $text);
+        $pending = $data; $pending['tax_configured'] = false; $pending['totals']['ml_pending'] = 1; $pending['totals']['profit'] = -8.5;
+        $text = str_replace("\u{00A0}", ' ', Reports::render($kind, ['Marco', ...Reports::params($kind, $pending, $pending)]));
+        check(str_contains($text, "Frete: *R$ 5,00 (parcial)*\nImpostos: *R$ 3,00 (não configurados)*\n") && str_contains($text, 'líquido: -R$ 8,50*'), 'avisos e prejuízo');
         // PDF do link: com a lista inteira, por mais longa que seja.
         $file = basename(end($params)); HubRepository::$profitCompanies = []; $pdf = Reports::pdfFromLink($file, at('2026-12-02'));
         check(str_starts_with((string)$pdf, '%PDF-1.4') && str_ends_with($pdf, "%%EOF\n"), 'PDF gerado');
@@ -102,8 +106,11 @@ foreach ([0, 2, 60] as $orders) {
     }
 }
 HubRepository::$orders = 2;
-$weekly = Reports::params('weekly', HubRepository::profit('a', 'b', []), ['totals' => ['revenue' => 250.0]], HubRepository::companies());
-check($weekly[2] === 'R$ 250,00 (-20,0%)', 'comparação com a semana anterior');
+$compare = static fn(float $revenue) => Reports::params('weekly', HubRepository::profit('2026-11-23', '2026-11-29', []), ['totals' => ['revenue' => $revenue]]);
+check($compare(250.0)[3] === '20,0% abaixo da' && $compare(100.0)[3] === '100,0% acima da' && $compare(0.0)[3] === 'sem vendas na' && $compare(100.0)[0] === '23/11 a 29/11', 'comparação com a semana anterior');
+HubRepository::$orders = 1;
+check(Reports::params('daily', HubRepository::profit('2026-11-29', '2026-11-29', []), null)[0] === 'domingo, 29/11' && Reports::params('daily', HubRepository::profit('2026-11-29', '2026-11-29', []), null)[1] === '1 venda', 'uma venda no singular');
+HubRepository::$orders = 2;
 
 // Salvar: token criptografado, vazio mantém o salvo, dados ruins são recusados.
 $form = ['daily' => true, 'weekly' => true, 'time' => '08:00', 'numbers' => [['name' => 'Sócio', 'phone' => '11988887777'], ['name' => 'Gerente', 'phone' => '11977776666'], ['name' => 'Repetido', 'phone' => '+5511977776666']], 'phone_number_id' => '123456', 'waba_id' => '654321', 'token' => str_repeat('T', 40)];
@@ -119,18 +126,18 @@ foreach ([1, 2] as $c) HubRepository::setSetting("ml_orders_synced_at:{$c}", '20
 check(Reports::run(at('2026-12-02 07:50')) === 0 && Http::$requests === [], 'antes da hora não envia');
 check(Reports::run(at('2026-12-02 08:00')) === 2 && Reports::run(at('2026-12-02 08:10')) === 0 && count(Http::$requests) === 2, 'diário sai uma vez por número');
 $message = Http::$requests[0];
-check($message['url'] === 'https://graph.facebook.com/v26.0/123456/messages' && $message['options']['json']['to'] === '5511988887777' && $message['options']['json']['template']['name'] === 'hub_vendas_diario' && count($message['options']['json']['template']['components'][0]['parameters']) === 6 && in_array('Authorization: Bearer ' . str_repeat('T', 40), $message['options']['headers'], true), 'formato da Meta');
+check($message['url'] === 'https://graph.facebook.com/v26.0/123456/messages' && $message['options']['json']['to'] === '5511988887777' && $message['options']['json']['template']['name'] === 'hub_vendas_diario' && count($message['options']['json']['template']['components'][0]['parameters']) === 9 && preg_match('/^diario-2026-12-01-[a-f0-9]{32}\.pdf$/D', $message['options']['json']['template']['components'][1]['parameters'][0]['text']) && array_slice($message['options']['json']['template']['components'][1], 0, 3) === ['type' => 'button', 'sub_type' => 'url', 'index' => '0'] && $message['options']['json']['template']['components'][0]['parameters'][0]['text'] === 'Sócio' && Http::$requests[1]['options']['json']['template']['components'][0]['parameters'][0]['text'] === 'Repetido' && in_array('Authorization: Bearer ' . str_repeat('T', 40), $message['options']['headers'], true), 'formato da Meta');
 HubRepository::$sends = []; Http::$requests = []; Http::$fail = 'API retornou HTTP 400: {"error":{"message":"(#132001) x","code":132001}}';
 for ($i = 0; $i < 8; $i++) Reports::run(at('2026-12-02 08:00')->modify("+{$i}0 minutes"));
 check(count(Http::$requests) === 10 && str_contains(HubRepository::$sends['daily|2026-12-01']['5511988887777']['error'], 'aprovado'), 'falha tenta 5 vezes e guarda o motivo');
 Http::$fail = ''; HubRepository::$sends = []; Http::$requests = []; HubRepository::$profitCalls = [];
 foreach ([1, 2] as $c) HubRepository::setSetting("ml_orders_synced_at:{$c}", '2026-11-30 07:55:00');
-check(Reports::run(at('2026-11-30 08:00')) === 4 && Http::$requests[2]['options']['json']['template']['name'] === 'hub_fechamento_semanal' && count(Http::$requests[2]['options']['json']['template']['components'][0]['parameters']) === 8, 'segunda sai diário e fechamento');
+check(Reports::run(at('2026-11-30 08:00')) === 4 && Http::$requests[2]['options']['json']['template']['name'] === 'hub_fechamento_semanal' && count(Http::$requests[2]['options']['json']['template']['components'][0]['parameters']) === 10, 'segunda sai diário e fechamento');
 check(HubRepository::$profitCalls === [['2026-11-29', '2026-11-29'], ['2026-11-16', '2026-11-22'], ['2026-11-23', '2026-11-29']], 'períodos consultados');
 
 // Sem sincronizar hoje: espera 2 horas e depois envia avisando.
 HubRepository::$sends = []; Http::$requests = [];
-check(Reports::run(at('2026-12-02 09:59')) === 0 && Reports::run(at('2026-12-02 10:00')) === 2 && str_contains(Http::$requests[0]['options']['json']['template']['components'][0]['parameters'][0]['text'], 'dados incompletos'), 'venda incompleta espera e avisa');
+check(Reports::run(at('2026-12-02 09:59')) === 0 && Reports::run(at('2026-12-02 10:00')) === 2 && str_contains(Http::$requests[0]['options']['json']['template']['components'][0]['parameters'][1]['text'], 'dados incompletos'), 'venda incompleta espera e avisa');
 
 // Enviar agora, modelos e erros.
 Http::$requests = []; HubRepository::$sends = [];
@@ -139,7 +146,8 @@ check(refused(fn() => Reports::sendNow('x')) !== '', 'relatório desconhecido');
 Http::$requests = []; Http::$existing = [['name' => 'hub_vendas_diario', 'language' => 'pt_BR', 'status' => 'APPROVED'], ['name' => 'hub_fechamento_semanal_antigo', 'language' => 'pt_BR', 'status' => 'APPROVED']];
 check(Reports::templates() === ['daily' => 'APPROVED', 'weekly' => 'PENDING'], 'cria só o modelo que falta');
 foreach (array_filter(Http::$requests, static fn($r) => $r['method'] === 'POST') as $r) {
-    $body = $r['options']['json']['components'][0];
+    $body = $r['options']['json']['components'][0]; $button = $r['options']['json']['components'][1]['buttons'][0];
+    check($button['url'] === 'https://hub.saofranciscopet.com.br/api/relatorios/{{1}}' && str_starts_with($button['example'][0], 'https://hub.saofranciscopet.com.br/api/relatorios/semanal-') && mb_strlen($button['text']) <= 25, 'botão do PDF');
     check(preg_match_all('/\{\{\d+\}\}/', $body['text']) === count($body['example']['body_text'][0]) && !preg_match('/^\{\{|\}\}$/', $body['text']), 'modelo com exemplo por variável');
 }
 check(str_contains(Reports::reason('API retornou HTTP 401: {"error":{"message":"x","code":190}}'), 'token'), 'erro conhecido em português');

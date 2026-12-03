@@ -1,12 +1,21 @@
 /* Camada de acabamento: importada depois de styles.css, tem a palavra final. */
 :root {
-  --bg: #f4f6f9;
-  --hub-shadow: 0 3px 18px rgb(15 30 61 / 4%);
+  --bg: #fff;
+  --field: color-mix(in srgb, var(--accent) 5%, #fff);
+  --surface-hover: var(--field); --surface-active: var(--accent-soft);
+  --hub-shadow: 0 0 0 1px #e9eef2, 0 3px 18px rgb(15 30 61 / 3%);
   --hub-shadow-raised: 0 10px 28px rgb(15 30 61 / 8%);
   --hub-radius: 22px;
   --hub-ease: cubic-bezier(.22, 1, .36, 1);
 }
 
+/* Barras de rolagem finas, na cor do tema. O espaço fica reservado: a página não pula ao trocar de tela. */
+:root { --thumb: color-mix(in srgb, var(--accent) 50%, #fff); scrollbar-gutter: stable; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 99px; background: var(--thumb) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; } }
 body { font-size: 16px; text-rendering: optimizeLegibility; }
 ::selection { background: var(--accent-soft-2); color: var(--ink); }
 button, input, select, a { -webkit-tap-highlight-color: transparent; }
@@ -42,13 +51,13 @@ img.company-symbol.photo { object-fit: cover; }
 .integration-card .company-symbol.lg { width: 48px; height: 48px; font-size: 15px; }
 
 /* Frame-free shell, with consistent spacing across the header and navigation. */
-.sidebar { border: 0; box-shadow: none; }
+.sidebar { border: 0; box-shadow: 1px 0 0 #e9eef2; }
 .side-head { height: 84px; padding: 0 22px; border: 0; }
 .side-head .logo { gap: 12px; min-width: 0; }
 .side-head .logo > div { min-width: 0; }
 .side-head .logo strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
 .side-head .logo span { font-size: 11px; margin-top: 4px; letter-spacing: .09em; }
-.sidebar nav { padding-top: 16px; scrollbar-width: thin; }
+.sidebar nav { padding-top: 16px; }
 .nav-title { margin-bottom: 8px; font-size: 11px; letter-spacing: .12em; opacity: .72; }
 .nav-title.space { margin-top: 24px; }
 .sidebar nav button, .side-bottom > button {
@@ -110,12 +119,12 @@ main .channel-chips > div, main .chart-chips > * {
 .finance-grid { stroke: #edf0f5; }
 .finance-line { stroke-width: 2.5px; }
 .finance-chart-note, .seller-chart-footer span:last-child { font-size: 12px; line-height: 1.6; }
-.seller-chart-footer { padding: 16px 26px; background: #fafbfd; border: 0; font-size: 13px; gap: 10px 20px; }
+.seller-chart-footer { padding: 16px 26px; background: #fff; border: 0; font-size: 13px; gap: 10px 20px; }
 .flow-title, .flow-toolbar, .result-card, .day-toolbar { border: 0; }
 .flow-title { padding: 24px 26px; }
 .flow-toolbar, .day-toolbar { padding: 16px 22px; gap: 12px; }
 .result-card { padding: 28px; }
-.chart-chips > * { background: #f6f8fb; padding: 12px 16px; }
+.chart-chips > * { background: var(--field); padding: 12px 16px; }
 .summary-strip > div { border-color: #f0f3f7; padding: 22px 24px; }
 .summary-strip strong, td.num, .money-value, .compare-row > strong,
 .seller-indicators strong { font-variant-numeric: tabular-nums; }
@@ -128,9 +137,9 @@ main .channel-chips > div, main .chart-chips > * {
 }
 .secondary, button.secondary, .period, .export, .icon-btn, .day-search,
 .flow-mode, .flow-group, .finance-chart-mode, .month-picker span,
-header .source-picker-button { border: 0; background: var(--surface); box-shadow: none; }
+header .source-picker-button { border: 0; background: var(--field); box-shadow: none; }
 /* Dentro de um painel branco o botão precisa de fundo próprio para parecer botão. */
-.panel .secondary, .panel button.secondary, .panel .export { background: #f1f4f8; font-weight: 700; }
+.panel .secondary, .panel button.secondary, .panel .export { background: var(--field); font-weight: 700; }
 .panel button.secondary:hover:not(:disabled), .panel .export:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); }
 .panel button.secondary.danger { color: #c24141; background: #fff1f1; }
 button.secondary, .period, .export { min-height: 40px; border-radius: 12px; }
@@ -145,7 +154,7 @@ header .source-picker-button {
 .source-menu { border: 0; border-radius: 18px; padding: 8px; box-shadow: 0 16px 48px rgb(15 30 61 / 14%); }
 .source-menu button { padding: 12px; border-radius: 12px; }
 .source-menu button small { font-size: 12px; }
-.flow-mode, .flow-group, .finance-chart-mode, .tabs { padding: 4px; background: #f3f5f8; border-radius: 13px; gap: 3px; }
+.flow-mode, .flow-group, .finance-chart-mode, .tabs { padding: 4px; background: var(--field); border-radius: 13px; gap: 3px; }
 .flow-mode button, .flow-group button, .finance-chart-mode button, .tabs button {
   min-height: 34px; padding: 7px 12px; border-radius: 10px; font-size: 13px;
 }
@@ -153,32 +162,29 @@ header .source-picker-button {
 .finance-chart-mode button[aria-pressed=true] {
   color: var(--accent-text); background: #fff; box-shadow: 0 2px 5px rgb(15 30 61 / 5%); font-weight: 800;
 }
-.day-search { min-height: 42px; border-radius: 12px; background: #f4f6f9; }
+.day-search { min-height: 42px; border-radius: 12px; background: var(--field); }
 .day-search input { background: transparent; font-size: 14px; }
 .day-search:focus-within { box-shadow: 0 0 0 3px var(--accent-soft-2); }
 .product-form input, .expense-form input, .tax-form input,
 .product-form select, .expense-form select,
 .login-card form input, .link-actions input {
-  border: 0; background: #f3f5f8; border-radius: 12px; min-height: 42px; color: var(--ink);
+  border: 0; background: var(--field); border-radius: 12px; min-height: 42px; color: var(--ink);
 }
-.month-picker button { width: 40px; height: 40px; background: var(--surface); border-radius: 12px; }
+.month-picker button { width: 40px; height: 40px; background: var(--field); border-radius: 12px; }
 .month-picker button:hover:not(:disabled) { background: var(--accent-soft); }
 .period-picker .flow-mode button.active { background: var(--accent-soft); box-shadow: none; }
 .month-picker span { min-height: 40px; border-radius: 12px; }
 
 /* Dense information stays readable, with separators inside tables only. */
-.table-wrap, .table-scroll, .finance-scroll, .summary-strip {
-  scrollbar-width: thin; scrollbar-color: #cbd3de transparent;
-}
-th { padding-top: 14px; padding-bottom: 14px; background: #fafbfd; border: 0; color: #64748b; font-size: 12px; letter-spacing: .055em; }
+th { padding-top: 14px; padding-bottom: 14px; background: #fff; border: 0; color: #64748b; font-size: 12px; letter-spacing: .055em; }
 td { padding-top: 16px; padding-bottom: 16px; border-bottom-color: #f0f3f7; color: #475569; font-size: 14px; }
 td strong, .products-table td strong { font-size: 14px; }
 td small { font-size: 12px; color: var(--muted); }
 tbody tr { transition: background-color .18s; }
-tbody tr:hover { background: #f7f9fc; }
+tbody tr:hover { background: var(--field); }
 tbody tr:last-child td { border-bottom: 0; }
 .status { border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 700; }
-.row-thumb, .listing-cell img, .listing-thumb { border: 0; background: #f5f7fa; border-radius: 12px; }
+.row-thumb, .listing-cell img, .listing-thumb { border: 0; background: var(--field); border-radius: 12px; }
 .integration-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
 .integration-card { padding: 26px; gap: 16px; flex-wrap: wrap; }
 .integration-card .grow { min-width: 150px; }
@@ -394,7 +400,7 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 .expense-form > small { grid-column: 1 / -1; }
 .product-form label { flex: 1 1 150px; }
 .product-form .tax-check { flex: 0 1 auto; white-space: normal; min-height: 38px; height: auto; }
-.kit-part input, .link-actions input { background: #f3f5f8; border: 0; min-height: 40px; }
+.kit-part input, .link-actions input { background: var(--field); border: 0; min-height: 40px; }
 
 /* ===== Listas, datas e marcações no visual do Hub ===== */
 /* Chrome e Edge; nos demais navegadores a lista continua a do sistema. */
@@ -414,14 +420,14 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
   --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }
-.product-form select, .expense-form select, .tax-form select { min-height: 42px; font-size: 14px; border: 0; border-radius: 12px; background-color: #f3f5f8; }
+.product-form select, .expense-form select, .tax-form select { min-height: 42px; font-size: 14px; border: 0; border-radius: 12px; background-color: var(--field); }
 .tax-form select { min-width: 210px; }
 .tax-check input[type=checkbox] { appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; min-width: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; border-radius: 7px; background: #e3e8ef; cursor: pointer; transition: background .15s; }
 .tax-check input[type=checkbox]::after { content: ''; width: 14px; height: 14px; background: #fff; mask: var(--icon-check) center / contain no-repeat; scale: 0; transition: scale .15s; }
 .tax-check input[type=checkbox]:checked { background: var(--button); }
 .tax-check input[type=checkbox]:checked::after { scale: 1; }
 
-.date-field { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 14px; border: 0; border-radius: 12px; background: #f3f5f8; color: var(--ink); font-size: 14px; text-align: left; white-space: nowrap; }
+.date-field { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--field); color: var(--ink); font-size: 14px; text-align: left; white-space: nowrap; }
 .date-field span { flex: 1; }
 .date-field svg { flex: none; color: var(--muted); }
 .date-field:hover:not(:disabled) { background: var(--accent-soft); }
@@ -436,19 +442,19 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 .date-popover.range:popover-open { display: flex; gap: 14px; }
 .range-presets { display: flex; flex-direction: column; gap: 2px; padding-right: 14px; border-right: 1px solid #f0f3f7; }
 .range-presets button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 13px; text-align: left; white-space: nowrap; }
-.range-presets button:hover { background: #f3f5f8; }
+.range-presets button:hover { background: var(--field); }
 .range-presets button.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 800; }
 .range-hint { margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
 .calendar { width: 280px; max-width: 100%; }
 .calendar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .calendar-head strong { font-size: 14px; }
-.calendar-head button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 11px; background: #f3f5f8; color: var(--ink); }
+.calendar-head button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 11px; background: var(--field); color: var(--ink); }
 .calendar-head button:hover { background: var(--accent-soft); color: var(--accent-text); }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; text-align: center; }
 .calendar-grid > span { padding: 4px 0; color: var(--muted); font-size: 11px; }
 .calendar-grid button { height: 38px; padding: 1px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .calendar-grid i { display: grid; place-items: center; width: 36px; max-width: 100%; height: 36px; margin: auto; border-radius: 11px; font-style: normal; }
-.calendar-grid button:hover i { background: #eef1f6; }
+.calendar-grid button:hover i { background: var(--field); }
 .calendar-grid .other { color: #9aa3b2; }
 .calendar-grid .today i { box-shadow: inset 0 0 0 1.5px var(--accent-soft-2); font-weight: 800; }
 .calendar-grid .in { background: var(--accent-soft); }
@@ -464,7 +470,7 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 @media (max-width: 560px) {
   .date-popover.range:popover-open { flex-direction: column; }
   .range-presets { flex-flow: row wrap; padding: 0 0 12px; border: 0; border-bottom: 1px solid #f0f3f7; }
-  .range-presets button { background: #f3f5f8; }
+  .range-presets button { background: var(--field); }
   .date-popover.range { width: 320px; }
   .period-picker .date-field { width: 100%; }
 }
@@ -478,7 +484,7 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 .calc-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .calc-form input[aria-invalid=true] { box-shadow: 0 0 0 2px #d15353; }
 .calc-result { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
-.calc-result > div { padding: 16px 18px; border-radius: 16px; background: #f6f8fb; min-width: 0; }
+.calc-result > div { padding: 16px 18px; border-radius: 16px; background: var(--field); min-width: 0; }
 .calc-result span { display: block; font-size: 13px; color: var(--muted); }
 .calc-result strong { display: block; margin-top: 4px; font-size: clamp(20px, 2.2vw, 28px); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .calc-targets { margin: 16px 0 0; }
@@ -507,33 +513,155 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 }
 
 /* Relatórios pelo WhatsApp */
-.reports { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.reports { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .reports .profit-alerts { margin: 0; }
-.reports h3 { margin: 8px 0 0; font-size: 15px; }
-.reports-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
-.reports-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; justify-items: start; }
-.reports-form legend { display: flex; align-items: center; gap: 6px; padding: 0; margin-bottom: 10px; font-size: 15px; font-weight: 700; }
+.report-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: start; min-width: 0; margin: 0; padding: 22px 24px; }
+.report-card h2 { margin: 0; font-size: 17px; }
+.report-card small, .report-card p, .report-log time { color: var(--muted); font-size: 13px; }
+.report-card .icon-only { flex: none; display: grid; place-items: center; width: 42px; height: 42px; min-height: 42px; padding: 0; }
+.report-card .secondary:has(svg):not(.icon-only) { display: inline-flex; align-items: center; gap: 6px; }
+.report-status { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; }
+.report-title { display: flex; align-items: center; gap: 14px; }
+.report-title p { margin: 2px 0 0; }
+.report-status ul { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px 24px; width: 100%; margin: 0; padding: 18px 0 0; border-top: 1px solid #eef2f5; list-style: none; }
+.report-status li { display: flex; align-items: center; gap: 9px; }
+.report-status li svg { flex: none; color: #b47719; }
+.report-status li.ok svg, .report-log .ok { color: var(--accent-text); }
+.report-status li span { display: grid; line-height: 1.35; }
+.report-status li strong { font-size: 14px; }
+.report-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.reports-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .reports-form .product-form { width: 100%; padding: 0; }
-.reports-form .product-form label:not(.grow) { flex: 0 1 150px; }
 .reports-form .product-form input { min-height: 42px; }
-.report-kinds { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
-.report-kind { align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #f3f5f8; white-space: normal; }
-.report-kind span { display: grid; gap: 3px; }
-.report-kind small, .report-log time { color: var(--muted); font-size: 13px; }
+.report-card .report-kind { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 18px; width: 100%; padding: 0 0 14px; border-bottom: 1px solid #eef2f5; white-space: normal; }
+.report-card .report-kind:last-child { padding-bottom: 0; border: 0; }
+.report-kind span { display: grid; gap: 2px; }
+.report-kind strong { font-size: 15px; }
+.report-kind select { flex: none; width: 124px; }
+.report-kind input[type=checkbox] { width: 42px; height: 24px; min-width: 42px; min-height: 24px; place-items: center start; padding: 3px; border-radius: 999px; background: #d5dde3; }
+.report-kind input[type=checkbox]::after { width: 18px; height: 18px; border-radius: 50%; mask: none; scale: 1; transition: translate .18s; }
+.report-kind input[type=checkbox]:checked { background: var(--accent); }
+.report-kind input[type=checkbox]:checked::after { translate: 18px 0; }
 .report-number { flex-wrap: nowrap; }
-.reports .icon-only { flex: none; display: grid; place-items: center; width: 42px; height: 42px; min-height: 42px; padding: 0; }
-.reports .secondary:has(svg):not(.icon-only) { display: inline-flex; align-items: center; gap: 6px; }
-.reports a.secondary { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--ink); font-size: 13.5px; text-decoration: none; }
-.reports a.secondary:hover { background: var(--accent-soft); color: var(--accent-text); }
-.report-previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; align-items: start; }
-.report-previews article { display: grid; gap: 12px; justify-items: start; }
-.report-previews p { width: 100%; margin: 0; padding: 16px; border-radius: 4px 16px 16px; background: #f3f5f8; font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
-.report-log { margin: 0; padding: 0; list-style: none; }
-.report-log li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 6px 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+details.report-card { display: block; justify-items: normal; }
+.report-card summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; }
+.report-card summary::-webkit-details-marker { display: none; }
+.report-card summary h2 { flex: 1; }
+.report-card summary svg { transition: rotate .2s; }
+.report-card[open] summary svg { rotate: 180deg; }
+.report-connection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 14px; }
+.report-connection .tax-note { display: flex; align-items: center; gap: 4px; }
+.reports-form .report-connection .product-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.reports-form .report-connection label { width: auto; max-width: none; }
+.reports-form .report-connection label:last-child { grid-column: 1 / -1; }
+.report-preview { position: sticky; top: 100px; }
+.in-settings .report-preview { top: 24px; }
+.report-preview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.report-chat { width: 100%; padding: 18px; border-radius: 16px; background: var(--accent-soft); }
+.report-chat > div { width: fit-content; max-width: 100%; border-radius: 4px 16px 16px; background: #fff; box-shadow: 0 1px 2px rgb(15 30 61 / 8%); }
+.report-chat p { margin: 0; padding: 14px 16px; color: var(--ink); font-size: 14px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.report-chat a { display: block; padding: 12px 16px; border-top: 1px solid #eef2f5; border-radius: 0 0 16px 16px; color: var(--accent-text); font-size: 14px; font-weight: 700; text-align: center; text-decoration: none; }
+.report-chat a:hover { background: var(--field); }
+.report-log { width: 100%; margin: 0; padding: 0; list-style: none; }
+.report-log li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 6px 20px; padding: 12px 0; border-top: 1px solid #eef2f5; font-size: 14px; }
 .report-log li:first-child { border-top: 0; }
+.report-log li:last-child { padding-bottom: 0; }
+.report-log li > span:first-child { display: grid; }
+.report-log .ok { display: flex; align-items: center; gap: 5px; font-weight: 700; }
+@media (max-width: 1279px) {
+  .report-grid { grid-template-columns: minmax(0, 1fr); }
+  .report-preview, .in-settings .report-preview { position: static; }
+}
 @media (max-width: 560px) {
+  .report-card { padding: 20px; }
+  .report-status { grid-template-columns: minmax(0, 1fr); }
+  .report-status ul { grid-row: auto; }
   .reports-form .report-number { flex-wrap: wrap; position: relative; padding-right: 54px; }
   .report-number .icon-only { position: absolute; right: 0; top: 24px; }
   .report-log li { grid-template-columns: minmax(0, 1fr); }
-  .reports .link-actions > button, .report-previews .link-actions, .report-previews .secondary { width: 100%; justify-content: center; }
+  .reports .link-actions, .reports .link-actions > *, .report-status > button { width: 100%; justify-content: center; }
 }
+
+/* Telas baixas (notebook ou zoom): o menu inteiro cabe sem rolar. */
+@media (min-width: 1025px) and (max-height: 800px) {
+  .side-head { height: 68px; }
+  .sidebar nav { padding: 4px 12px; }
+  .sidebar nav button, .side-bottom > button { height: 37px; min-height: 37px; margin: 1px 0; }
+  .nav-title { margin: 4px 0; }
+  .nav-title.space { margin-top: 12px; }
+  .side-bottom { padding: 8px 12px 14px; }
+}
+
+/* Configurações: o menu principal compacta para uma faixa de ícones e o segundo menu, verde, sai de trás dele */
+.settings-nav { --shell: color-mix(in srgb, var(--accent) 38%, var(--accent-strong)); }
+.settings-nav > :not(nav) { display: none; }
+.settings-nav nav { display: flex; gap: 6px; overflow-x: auto; padding: 4px 36px 0; scrollbar-width: none; }
+.settings-nav nav button { display: flex; align-items: center; gap: 12px; flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 13px; background: transparent; color: var(--on-surface-muted); font-size: 14px; font-weight: 500; text-align: left; transition: background-color .2s, color .2s; }
+.settings-nav nav button:hover { background: var(--surface-hover); color: var(--on-surface); }
+.settings-nav nav button.active { background: var(--shell); color: #fff; font-weight: 800; }
+@media (max-width: 1024px) {
+  .settings-nav nav { padding-inline: 24px; }
+  .app:not(.in-settings) .settings-nav { display: none; }
+}
+@media (max-width: 760px) { .settings-nav nav { padding-inline: 16px; } }
+@media (min-width: 1025px) {
+  .app { --compact: .36s cubic-bezier(.4, 0, .2, 1); }
+  .sidebar { overflow: hidden; transition: width var(--compact); }
+  .main { transition: margin-left var(--compact); }
+  .sidebar nav { overflow-x: hidden; }
+  .side-head, .side-bottom, .user { overflow: clip; }
+  .side-head, .sidebar nav, .side-bottom, .user { transition: padding var(--compact), height var(--compact); }
+  .side-head :is(.logo-mark, .company-symbol) { transition: width var(--compact), height var(--compact), font-size var(--compact); }
+  .sidebar nav button, .side-bottom > button { overflow: hidden; white-space: nowrap; transition: padding var(--compact), height var(--compact), min-height var(--compact), margin var(--compact), background-color .2s, color .2s; }
+  .sidebar button span, .side-head .logo > div, .user > span { transition: opacity .2s; }
+  .side-head .logo > div { flex: 0 0 148px; }
+  .user { height: 52px; }
+  .nav-title { height: 16px; line-height: 16px; overflow: hidden; white-space: nowrap; transition: height var(--compact), margin var(--compact), color .2s; }
+  .in-settings .sidebar { width: 60px; }
+  .in-settings .main { margin-left: 300px; }
+  /* empresa e usuário já estão no segundo menu: não repete no topo nem na faixa */
+  .in-settings .main > header { display: none; }
+  .in-settings main { padding-top: 36px; }
+  .in-settings .sidebar button span, .in-settings .side-head .logo > div, .in-settings .user > span { opacity: 0; }
+  .in-settings .side-head .logo > div { visibility: hidden; }
+  .in-settings .side-head { height: 60px; padding-inline: 15px; }
+  .in-settings .side-head :is(.logo-mark, .company-symbol) { width: 30px; height: 30px; font-size: 11px; }
+  .in-settings .sidebar nav { padding-top: 8px; scrollbar-width: none; }
+  .in-settings .sidebar nav button, .in-settings .side-bottom > button { height: 32px; min-height: 32px; margin: 1px 0; padding-inline: 8.5px; border-radius: 10px; }
+  .in-settings .side-bottom > button { padding-inline: 9px; }
+  .in-settings .side-bottom { padding: 8px 12px 14px; }
+  .in-settings .user { height: 0; padding: 0; visibility: hidden; }
+  .in-settings .nav-title { height: 0; margin: 0; color: transparent; }
+  .in-settings .nav-title.space { height: 1px; margin-block: 10px; background: linear-gradient(var(--line), var(--line)) center 0 / 22px 1px no-repeat; }
+
+  /* a borda direita acompanha o começo do conteúdo durante toda a animação: 244px fechado, 300px aberto */
+  .settings-nav { position: fixed; inset: 0 auto 0 60px; z-index: 12; display: flex; flex-direction: column; width: 240px; background: var(--shell); color: #fff; font-size: 13px; visibility: hidden; translate: -56px 0; transition: translate var(--compact), visibility var(--compact); }
+  .in-settings .settings-nav { visibility: visible; translate: 0 0; }
+  .settings-nav > :not(nav) { display: flex; align-items: center; }
+  .settings-nav button:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+  /* cantos arredondados do conteúdo, fixos mesmo com a página rolando */
+  .settings-nav::before, .settings-nav::after { content: ''; position: absolute; left: 100%; width: 18px; height: 18px; pointer-events: none; }
+  .settings-nav::before { top: 0; background: radial-gradient(circle at 100% 100%, transparent 17.5px, var(--shell) 18px); }
+  .settings-nav::after { bottom: 0; background: radial-gradient(circle at 100% 0, transparent 17.5px, var(--shell) 18px); }
+  .settings-nav-head { gap: 6px; height: 58px; padding: 0 12px; font-weight: 800; }
+  .settings-nav-head button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: #fff; }
+  .settings-nav-head button svg { width: 17px; height: 17px; }
+  .settings-nav-head button:hover { background: rgb(255 255 255 / .14); }
+  .settings-nav .settings-nav-search { gap: 8px; min-height: 34px; margin: 0 12px; padding: 0 9px; border-radius: 10px; background: rgb(0 0 0 / .2); font-size: 13px; }
+  .settings-nav-search:focus-within { box-shadow: 0 0 0 2px #fff; }
+  .settings-nav-search svg { flex: none; width: 16px; height: 16px; }
+  .settings-nav-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #fff; font-size: 13px; }
+  .settings-nav-search input::placeholder { color: rgb(255 255 255 / .86); }
+  .settings-nav-user > span { display: grid; min-width: 0; line-height: 1.4; }
+  .settings-nav-user small { overflow: hidden; color: rgb(255 255 255 / .9); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-nav nav { flex: 1; flex-direction: column; gap: 2px; min-height: 0; padding: 12px; overflow: hidden auto; }
+  .settings-nav nav button { gap: 10px; min-height: 32px; padding: 0 9px; border-radius: 10px; color: #fff; font-size: 13px; font-weight: 600; }
+  .settings-nav nav button svg { width: 16px; height: 16px; }
+  .settings-nav nav button:hover { background: rgb(255 255 255 / .1); color: #fff; }
+  .settings-nav nav button.active { background: rgb(0 0 0 / .26); color: #fff; }
+  .settings-nav nav p { margin: 8px 6px; }
+  .settings-nav-user { gap: 9px; padding: 12px 16px 14px; border-top: 1px solid rgb(255 255 255 / .16); }
+  .settings-nav-user > div { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; color: var(--shell); font-weight: 800; }
+}
+@media (prefers-reduced-motion: reduce) { .app { --compact: 0s; } }
+.reports, .page-heading + .tax-settings { margin-top: 0; }

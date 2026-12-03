@@ -1,0 +1,22 @@
+ENTREGA MALUCA — NIGHT RUN
+
+Abra Entrega_Maluca_Night_Run.html no Chrome, Edge ou outro navegador moderno.
+O HTML inclui todos os SVGs, estilos e scripts e funciona sem internet.
+
+CONTROLES
+A / D ou setas: direção.
+W ou seta para cima: segure para usar nitro.
+ESC: pausa.
+Celular: arraste na pista e segure o botão de nitro.
+Travessia: toque em A / D para manter o equilíbrio.
+Lava: toque nas pedras em ordem.
+
+O arquivo original foi preservado em base.html.
+Para gerar novamente o HTML após editar night-run.js ou night-run.css:
+python build.py
+
+Validação em Chromium (requer o pacote Python playwright e seu Chromium):
+python verify.py
+As imagens de verificação ficam na pasta qa.
+
+O velocímetro apresenta uma escala de velocidade arcade.
