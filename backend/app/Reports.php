@@ -110,7 +110,7 @@ final class Reports
         return $status;
     }
 
-    /** Envia o que está na hora. Falha de um número é registrada e tentada de novo na próxima sincronização. */
+    /** Envia o que está na hora. Falha de um número é registrada e tentada de novo pelo worker a cada 10 minutos. */
     public static function run(?DateTimeImmutable $now = null): int
     {
         $now ??= new DateTimeImmutable(); $config = self::config(); $sent = 0;

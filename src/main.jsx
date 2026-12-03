@@ -49,7 +49,7 @@ const NAV = [
 const SETTINGS = [
   ['Contas', Store, 'Cada empresa se conecta à sua própria conta do Mercado Livre (que traz também o Mercado Pago). Ao clicar em Conectar ML, o Mercado Livre pede para autorizar o Hub com a conta que estiver logada no navegador: entre com a conta da empresa certa antes de autorizar. A mesma conta não pode ser ligada às duas empresas. Depois de conectar, vendas, anúncios, fretes e repasses são atualizados sozinhos a cada 10 minutos.'],
   ['Impostos', Percent, 'ICMS estimado: valor vendido × alíquota de ICMS menos custo de compra cadastrado × unidades vendidas × a mesma alíquota. O custo operacional, as tarifas e o frete do vendedor não entram nessa compensação. Exemplo: venda 150 × 18% = 27; compra 132 × 18% = 23,76; diferença = 3,24. Pressupõe que o custo informado corresponda à base com crédito aproveitável da nota de entrada. As demais alíquotas mantêm a regra gerencial sobre o lucro positivo da venda. Saldo negativo de ICMS representa crédito estimado, sem simular reembolso.'],
-  ['Relatórios', MessageCircle, 'O Hub manda as vendas pelo WhatsApp, usando a API oficial da Meta. A mensagem leva o resumo e um botão para o PDF com tudo que foi vendido; ele abre sem senha e vence em 30 dias. O envio sai na primeira sincronização depois do horário (de 10 em 10 minutos). Se o Mercado Livre ainda não sincronizou no dia, espera até 2 horas para não mandar venda incompleta. Falhas são tentadas de novo até 5 vezes.'],
+  ['Relatórios', MessageCircle, 'O Hub manda as vendas pelo WhatsApp, usando a API oficial da Meta. A mensagem leva o resumo e um botão para o PDF com tudo que foi vendido; ele abre sem senha e vence em 30 dias. O envio sai no horário marcado. Se o Mercado Livre ainda não sincronizou no dia, espera até 2 horas para não mandar venda incompleta. Falhas são tentadas de novo a cada 10 minutos, até 5 vezes.'],
 ];
 
 // Ícone ⓘ no canto: a explicação detalhada aparece ao passar o mouse, focar pelo teclado ou tocar. align="right" abre para a esquerda (cartões no canto direito).
@@ -117,7 +117,7 @@ function CompanyTag({ ids, companies }) {
   return <span className="company-tag" title={list.map(c => c.name).join(' e ')}>{list.map(c => <CompanySymbol key={c.id} company={c} size="sm" />)}</span>;
 }
 
-// Empresa dos dados: uma das duas ou as duas juntas. Fica salva neste navegador.
+// Topo do menu: a empresa dos dados (uma das duas ou as duas juntas) com a seta para trocar. Fica salva neste navegador.
 function CompanyPicker({ value, companies, onChange }) {
   const [open, setOpen] = useState(false); const ref = useRef(null); const menuRef = useRef(null);
   useEffect(() => {
@@ -137,20 +137,14 @@ function CompanyPicker({ value, companies, onChange }) {
   const options = [{ id: 'all', name: 'Todas as empresas' }, ...companies.map(c => ({ ...c, id: String(c.id) }))];
   const current = options.find(o => o.id === value) || options[0];
   const symbol = o => o.id === 'all' ? <span className="company-stack">{companies.map(c => <CompanySymbol key={c.id} company={c} size="sm" />)}</span> : <CompanySymbol company={o} />;
-  return <div className="source-picker" ref={ref}>
-    <button type="button" className="source-picker-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-      {symbol(current)}<div className="source-picker-text"><small>Empresa</small><strong>{current.name}</strong></div><ChevronDown size={16} className={open ? 'flip' : ''} />
+  return <div className="company-switch" ref={ref}>
+    <button type="button" className="logo" aria-haspopup="listbox" aria-expanded={open} aria-label={`Trocar empresa: ${current.name}`} onClick={() => setOpen(o => !o)}>
+      {current.id === 'all' ? <img className="logo-mark" src="/logo.svg" alt="" width="36" height="36" /> : <CompanySymbol company={current} size="lg" />}<div><strong>{current.name}</strong><span>Hub de vendas</span></div><ChevronDown size={17} className={open ? 'flip' : ''} />
     </button>
     {open && <div className="source-menu" ref={menuRef} role="listbox" aria-label="Empresa">{options.map(o => <button type="button" role="option" aria-selected={o.id === value} key={o.id} className={o.id === value ? 'active' : ''} onClick={() => { onChange(o.id); setOpen(false); }}>
       {symbol(o)}<div className="source-picker-text"><strong>{o.name}</strong><small>{o.id === 'all' ? 'As duas juntas' : o.connected ? 'Mercado Livre conectado' : 'Mercado Livre não conectado'}</small></div>{o.id === value && <Check size={16} />}
     </button>)}</div>}
   </div>;
-}
-
-// Topo do menu: a empresa escolhida (ou "Todas as empresas", com o logo do Hub).
-function CompanyBrand({ company, companies }) {
-  const c = companies.find(x => String(x.id) === company);
-  return <div className="logo">{c ? <CompanySymbol company={c} size="lg" /> : <img className="logo-mark" src="/logo.svg" alt="" width="36" height="36" />}<div><strong>{c ? c.name : 'Todas as empresas'}</strong><span>Hub de vendas</span></div></div>;
 }
 
 function Logo() {
@@ -159,7 +153,7 @@ function Logo() {
 
 const userName = user => user ? capitalize(user.split('@')[0].split(/[._-]/)[0]) : 'Administrador';
 
-function Sidebar({ page, setPage, open, setOpen, user, company, companies }) {
+function Sidebar({ page, setPage, open, setOpen, user, company, companies, onCompany }) {
   const name = userName(user); const rail = page === 'Configurações';
   const navRef = useRef(null); const markRef = useRef(null); const placed = useRef(false); const wasRail = useRef(false);
   useLayoutEffect(() => {
@@ -171,7 +165,7 @@ function Sidebar({ page, setPage, open, setOpen, user, company, companies }) {
     placed.current = true;
   }, [page]);
   return <aside className={`sidebar ${open ? 'open' : ''}`}>
-    <div className="side-head">{rail ? <Logo /> : <CompanyBrand company={company} companies={companies} />}</div>
+    <div className="side-head">{rail ? <Logo /> : <CompanyPicker value={company} companies={companies} onChange={c => { onCompany(c); setOpen(false); }} />}</div>
     <button className="mobile-close side-mobile-close" aria-label="Fechar menu" onClick={() => setOpen(false)}><X size={20}/></button>
     <nav ref={navRef}><span className="nav-mark" ref={markRef} aria-hidden="true" />
       {NAV.map((group, g) => <React.Fragment key={group.title}><p className={`nav-title${g ? ' space' : ''}`}>{group.title}</p>
@@ -203,10 +197,10 @@ function SettingsNav({ open, tab, onTab, onBack, user }) {
   </div>;
 }
 
-function Header({ onMenu, onSync, company, companies, onCompany, loadedAt }) {
+function Header({ onMenu, onSync, companyName, loadedAt }) {
   return <header>
     <button className="menu-btn" onClick={onMenu} aria-label="Abrir menu"><Menu size={21}/></button>
-    <CompanyPicker value={company} companies={companies} onChange={onCompany}/>
+    <strong className="header-company">{companyName}</strong>
     <div className="header-actions">{loadedAt && <div className="updated"><Clock3 size={14}/><span>Atualizado às {loadedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></div>}<button className="sync-btn" onClick={onSync} aria-label="Sincronizar tudo"><RefreshCw size={16}/><span>Sincronizar tudo</span></button></div>
   </header>
 }
@@ -1225,7 +1219,7 @@ function App() {
     'Configurações':()=><SettingsPage tab={tab} live={live} showToast={showToast} reload={loadLive}/>,
   };
   const content=(pages[page]||pages.Dashboard)();
-  return <div className={`app${inSettings?' in-settings':''}`}><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} company={company} companies={companies} onCompany={c=>{setCompany(c);setCalcListing(null)}} loadedAt={loadedAt}/><SettingsNav open={inSettings} tab={tab} onTab={t=>{setTab(t);window.scrollTo(0,0)}} onBack={()=>setPage(backTo)} user={user}/><main ref={mainRef}><div key={company}>{connectionNotice?.error && <Alert>{connectionNotice.error}</Alert>}{connectionNotice?.connected && <Alert icon={Check} ok>Mercado Livre conectado. As vendas são atualizadas na sincronização.</Alert>}{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
+  return <div className={`app${inSettings?' in-settings':''}`}><Sidebar page={page} setPage={setPage} open={sidebar} setOpen={setSidebar} user={user} company={company} companies={companies} onCompany={c=>{setCompany(c);setCalcListing(null)}}/>{sidebar&&<div className="scrim" onClick={()=>setSidebar(false)}/>}<div className="main"><Header onMenu={()=>setSidebar(true)} onSync={sync} companyName={companies.find(c=>String(c.id)===company)?.name||'Todas as empresas'} loadedAt={loadedAt}/><SettingsNav open={inSettings} tab={tab} onTab={t=>{setTab(t);window.scrollTo(0,0)}} onBack={()=>setPage(backTo)} user={user}/><main ref={mainRef}><div key={company}>{connectionNotice?.error && <Alert>{connectionNotice.error}</Alert>}{connectionNotice?.connected && <Alert icon={Check} ok>Mercado Livre conectado. As vendas são atualizadas na sincronização.</Alert>}{content}</div></main></div>{toast&&<div className="toast"><Check size={17}/> Ação enviada para sincronização</div>}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<App/>);

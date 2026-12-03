@@ -44,13 +44,7 @@
 @media(max-width:760px){.day-summary{grid-template-columns:1fr 1fr}.day-stat.nf{grid-column:1/-1}.day-toolbar{flex-direction:column;align-items:stretch}.day-search{width:100%}}
 .day-table table{white-space:normal}.day-table td{min-width:0}.day-table td:nth-child(n+2){word-break:normal}.day-table td.positive,.day-table td.negative{white-space:nowrap}.day-table .type-icon.out{color:#e11d48;background:#fff1f2}.day-table .type-icon.in{color:var(--accent-text);background:var(--accent-soft)}.day-table th{white-space:nowrap}
 /* Seletor da fonte dos dados, com logos */
-.source-picker{position:relative;flex:none}
-.source-picker-button{display:flex;align-items:center;gap:10px;min-width:250px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;border-radius:11px;padding:6px 12px 6px 6px;text-align:left;transition:background .2s}
-.source-picker-button:hover,.source-picker-button[aria-expanded=true]{background:rgba(255,255,255,.22)}
 .source-picker-text{flex:1;min-width:0}
-.source-picker-button small{display:block;font-size:12px;color:var(--on-surface-muted);letter-spacing:.5px;text-transform:uppercase}
-.source-picker-button strong{display:block;font-size:14.5px;margin-top:1px}
-.source-picker-button>svg{transition:transform .2s}.source-picker-button>svg.flip{transform:rotate(180deg)}
 .source-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:310px;background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 18px 44px rgba(15,30,61,.25);padding:6px;animation:menu-in .14s ease-out}
 @keyframes menu-in{from{opacity:0;transform:translateY(-4px)}}
 .source-menu button{width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;border-radius:9px;padding:8px;text-align:left;color:var(--ink)}
@@ -71,7 +65,6 @@
 .flow-explanation{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px;border-top:1px solid var(--line)}
 .reasons{margin:10px 0 0;padding-left:18px;display:grid;gap:7px;font-size:14.5px;line-height:1.55;color:#334155}
 .reasons b{color:#0f1e3d}
-@media(max-width:900px){.source-picker,.source-picker-button{width:100%}.source-menu{width:100%}}
 /* ===== Tema por fonte: o GSAP troca estes valores ao escolher Todas / Omie / Mercado Livre / Olist ===== */
 :root{--bg:#eef0f3;--ink:#0f1e3d;--muted:#64748b;--line:#e8edf5;
   --surface:#ffffff;--surface-2:#ffffff;--on-surface:#1f2937;--on-surface-muted:#4b5563;--surface-hover:#f3f4f6;--surface-line:#eceef1;--surface-active:#f1f3f5;--on-surface-active:#15803d;
@@ -102,9 +95,6 @@ button,input{font-family:inherit}
 .flow-title{background:linear-gradient(120deg,var(--surface),var(--surface-2));color:var(--on-surface);padding:22px 24px}
 .flow-title h2{font-size:19px}
 .flow-title p{color:var(--on-surface-muted)}
-.source-picker-button{border-color:var(--surface-line);background:var(--surface-hover);color:var(--on-surface)}
-.source-picker-button:hover,.source-picker-button[aria-expanded=true]{box-shadow:inset 0 0 0 999px var(--surface-hover)}
-.source-picker-button small{color:var(--on-surface-muted)}
 .source-menu{animation:none}
 .danfe-link:hover{background:var(--button);border-color:var(--button);color:var(--on-button)}
 .flow-tooltip span b.positive,.flow-tooltip em{color:var(--accent-2)}
@@ -238,10 +228,6 @@ svg.has-hover g:not(.hot) .flow-bar{opacity:.3}
 @media(max-width:900px){.summary-strip.four{grid-template-columns:1fr 1fr}.summary-strip.four>div:nth-child(2){border-right:0}.summary-strip.four>div:nth-child(-n+2){border-bottom:1px solid var(--line)}}
 /* Seletor de fonte no cabeçalho: vale para o site inteiro */
 header{gap:16px}
-header .source-picker-button{border:1px solid var(--line);background:#fff;color:var(--ink);min-width:270px}
-header .source-picker-button:hover,header .source-picker-button[aria-expanded=true]{box-shadow:none;border-color:var(--accent-soft-2);background:var(--accent-soft)}
-header .source-picker-button small{color:var(--muted)}
-header .source-menu{left:0;right:auto}
 .platform-dashboard.single{grid-template-columns:1fr}
 .source-tag{width:20px;height:20px;border-radius:6px;object-fit:contain;vertical-align:-4px;margin-right:8px;border:1px solid var(--line);background:#fff;padding:2px}
 .source-tag.mercadolivre{padding:0;background:#ffe600;border-color:#ffe600}
@@ -252,7 +238,7 @@ header .source-menu{left:0;right:auto}
 .summary-strip small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .summary-strip strong.late{color:var(--out-text)}
 .export:disabled{opacity:.5;cursor:default}
-@media(max-width:760px){header .source-picker{flex:1;min-width:0}header .source-picker-button{min-width:0;width:100%}header .source-picker-button small{display:none}header .source-menu{width:min(310px,calc(100vw - 30px))}.titles-filters .day-search{margin-left:0;width:100%}}
+@media(max-width:760px){.titles-filters .day-search{margin-left:0;width:100%}}
 .flow-explanation.single{grid-template-columns:1fr}
 .status.vence-hoje{background:#fff5e5;color:#b47719}
 .cash-table{white-space:normal}.cash-table td{vertical-align:middle}.cash-table td:first-child,.cash-table td.positive,.cash-table td.negative,.cash-table td:last-child{white-space:nowrap}.cash-table td:nth-child(2){min-width:200px}.cash-table td:nth-child(4){min-width:180px}
@@ -329,7 +315,7 @@ header .source-menu{left:0;right:auto}
 header{background:var(--bg);border-bottom:0}
 .panel,.metric,.day-stat,.summary-strip,.channel-chips>div,.chart-chips>*{border-color:transparent;border-radius:10px;box-shadow:0 1px 4px rgba(15,23,42,.07)}
 .seller-indicators article{border-radius:10px}
-.sync-btn,.primary,.period,.month-picker span,.month-picker button,header .source-picker-button,.day-search,.export,.tabs{border-radius:999px}
+.sync-btn,.primary,.period,.month-picker span,.month-picker button,.day-search,.export,.tabs{border-radius:999px}
 .flow-title{border-bottom:1px solid var(--line)}
 .login-page{background:var(--bg)}
 .login-card{box-shadow:0 20px 60px rgba(15,30,61,.12)}

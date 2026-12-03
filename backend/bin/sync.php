@@ -21,4 +21,3 @@ if(!$companies){echo "Nenhuma empresa conectada ao Mercado Livre.\n";exit(0);}
 foreach($companies as $c){
     try{$count=SyncLog::run('mercadolivre:'.$c,'scheduled',fn()=>MercadoLivre::sync($c));echo "mercadolivre empresa {$c}: {$count} registros\n";}catch(Throwable $e){fwrite(STDERR,"mercadolivre empresa {$c}: {$e->getMessage()}\n");}
 }
-if($command==='all')try{if($sent=Reports::run())echo "relatórios enviados: {$sent}\n";}catch(Throwable $e){fwrite(STDERR,"relatórios: {$e->getMessage()}\n");}

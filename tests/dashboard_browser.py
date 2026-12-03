@@ -81,6 +81,16 @@ with sync_playwright() as p:
     page.goto(base+'/?integration=mercadolivre&connected=1')
     expect(page.get_by_role('heading',name=re.compile('^Dashboard'))).to_be_visible()
     assert 'integration=' not in page.url
+    assert page.locator('header').get_by_role('listbox').count()==0 and not page.locator('.header-company').is_visible()
+    switch=page.locator('aside').get_by_role('button',name=re.compile('^Trocar empresa'));switch.click()
+    options=page.get_by_role('listbox',name='Empresa');expect(options.get_by_role('option')).to_have_count(3);page.wait_for_timeout(300)
+    page.screenshot(path=str(artifacts/'company-switch.png'))
+    for o in options.get_by_role('option').all():
+        box=o.bounding_box();assert page.evaluate('([x,y])=>!!document.elementFromPoint(x,y).closest("[role=option]")',[box['x']+box['width']-6,box['y']+box['height']/2]),'Company menu is cut off.'
+    page.keyboard.press('Escape');expect(options).to_have_count(0)
+    original=switch.get_attribute('aria-label');switch.click();options.get_by_role('option').filter(has_text='Segunda empresa').click()
+    expect(switch).to_have_attribute('aria-label','Trocar empresa: Segunda empresa');expect(options).to_have_count(0)
+    switch.click();options.get_by_role('option').filter(has_text=original.split(': ')[1]).click();expect(switch).to_have_attribute('aria-label',original)
     recent=page.get_by_role('region',name='Últimas vendas',exact=True)
     expect(recent.get_by_role('row').nth(1)).to_contain_text('#RECENTE')
     expect(recent.get_by_role('columnheader',name='OPERACIONAL',exact=True)).to_be_visible()
@@ -206,6 +216,10 @@ with sync_playwright() as p:
     page.set_viewport_size({'width':390,'height':844})
     expect(page.get_by_role('heading',name=re.compile('^Dashboard'))).to_be_visible()
     page.screenshot(path=str(artifacts/'dashboard-mobile.png'),full_page=True)
+    expect(page.locator('.header-company')).to_be_visible();page.get_by_role('button',name='Abrir menu',exact=True).click()
+    switch=page.locator('aside').get_by_role('button',name=re.compile('^Trocar empresa'));page.wait_for_timeout(350);switch.click();page.wait_for_timeout(300);page.screenshot(path=str(artifacts/'company-switch-mobile.png'))
+    assert switch.bounding_box()['x']+switch.bounding_box()['width']<=page.get_by_role('button',name='Fechar menu',exact=True).bounding_box()['x'],'Company button touches the close button.'
+    page.get_by_role('option').filter(has_text='Segunda empresa').click();expect(page.locator('.header-company')).to_have_text('Segunda empresa');expect(page.locator('aside.open')).to_have_count(0)
     for width in (900,390):
         page.set_viewport_size({'width':width,'height':844})
         for name in ['Dashboard','Vendas','Curva ABC','Recebimentos','DRE','Produtos','Anúncios','Inventário Full','Calculadora','Configurações','Vendas']:

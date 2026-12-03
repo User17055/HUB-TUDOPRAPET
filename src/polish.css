@@ -47,7 +47,7 @@ img.company-symbol.photo { object-fit: cover; }
 .company-stack img.company-symbol + .company-symbol,
 .company-stack .company-symbol + img.company-symbol { outline: 2px solid var(--surface); }
 .side-head .company-symbol.lg, .side-head .logo-mark { width: 40px; height: 40px; }
-.source-picker-button .company-symbol:not(.sm) { width: 36px; height: 36px; }
+.source-menu .company-symbol:not(.sm) { width: 36px; height: 36px; }
 .integration-card .company-symbol.lg { width: 48px; height: 48px; font-size: 15px; }
 
 /* Frame-free shell, with consistent spacing across the header and navigation. */
@@ -136,19 +136,22 @@ main .channel-chips > div, main .chart-chips > * {
   box-shadow: 0 4px 12px color-mix(in srgb, var(--button) 16%, transparent);
 }
 .secondary, button.secondary, .period, .export, .icon-btn, .day-search,
-.flow-mode, .flow-group, .finance-chart-mode, .month-picker span,
-header .source-picker-button { border: 0; background: var(--field); box-shadow: none; }
+.flow-mode, .flow-group, .finance-chart-mode, .month-picker span { border: 0; background: var(--field); box-shadow: none; }
 /* Dentro de um painel branco o botão precisa de fundo próprio para parecer botão. */
 .panel .secondary, .panel button.secondary, .panel .export { background: var(--field); font-weight: 700; }
 .panel button.secondary:hover:not(:disabled), .panel .export:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); }
 .panel button.secondary.danger { color: #c24141; background: #fff1f1; }
 button.secondary, .period, .export { min-height: 40px; border-radius: 12px; }
 .icon-btn, .menu-btn { min-width: 40px; min-height: 40px; border-radius: 12px; color: var(--on-surface); }
-header .source-picker { min-width: 0; }
-header .source-picker-button {
-  min-width: 260px; min-height: 54px; padding: 7px 14px 7px 9px;
-  border-radius: 16px; gap: 12px; box-shadow: var(--hub-shadow);
-}
+/* Trocar de empresa: a logo do menu é o botão */
+.company-switch { min-width: 0; margin-inline: -10px; }
+.company-switch .logo { width: 220px; max-width: 100%; padding: 7px 10px; border: 0; border-radius: 14px; background: transparent; text-align: left; transition: background-color .2s; }
+.company-switch .logo:hover, .company-switch .logo[aria-expanded=true] { background: var(--field); }
+.company-switch .logo > svg { flex: none; margin-left: auto; color: var(--on-surface-muted); transition: transform .2s; }
+.company-switch .logo > svg.flip { transform: rotate(180deg); }
+/* fixo porque o menu corta o que passa da largura dele */
+.company-switch .source-menu { position: fixed; top: 78px; left: 12px; right: auto; width: 290px; max-width: calc(100vw - 24px); }
+.header-company { display: none; }
 .source-picker-text small { font-size: 11px; letter-spacing: .08em; }
 .source-picker-text strong { line-height: 1.4; }
 .source-menu { border: 0; border-radius: 18px; padding: 8px; box-shadow: 0 16px 48px rgb(15 30 61 / 14%); }
@@ -215,7 +218,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .primary:hover:not(:disabled), .sync-btn:hover:not(:disabled) { filter: brightness(.95); transform: translateY(-1px); }
   .source-menu button:hover { background: var(--accent-soft); }
   .company-symbol, .logo-mark { transition: filter .2s; }
-  .source-picker-button:hover .company-symbol, .side-head .logo:hover .company-symbol { filter: brightness(1.04); }
+  .side-head .logo:hover .company-symbol { filter: brightness(1.04); }
 }
 @media (max-width: 1100px) {
   .main > header { padding-right: 24px; padding-left: 24px; }
@@ -225,15 +228,8 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 760px) {
   :root { --hub-radius: 18px; }
   .main > header { height: 76px; gap: 8px; padding: 0 16px; }
-  .main > header .source-picker { flex: 1; min-width: 0; width: auto; }
-  header .source-picker-button { width: 100%; min-width: 0; min-height: 48px; gap: 8px; padding-right: 10px; border-radius: 14px; }
-  header .source-picker-button strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-  header .source-picker-button .source-picker-text { overflow: hidden; }
-  header .source-picker-button .company-symbol:not(.sm) { width: 30px; height: 30px; }
-  .source-menu { width: min(340px, calc(100vw - 32px)); left: 0; right: auto; }
-  .source-picker-button > svg { flex-shrink: 0; }
   .menu-btn { margin-right: 0; flex-shrink: 0; }
-  .header-actions { flex-shrink: 0; margin-left: 0; gap: 6px; }
+  .header-actions { flex-shrink: 0; gap: 6px; }
   .header-actions .sync-btn { width: 40px; min-height: 40px; height: 40px; padding: 0; justify-content: center; }
   main { padding: 24px 16px 40px; }
   .page-heading { align-items: flex-start; flex-wrap: wrap; margin-bottom: 24px; }
@@ -262,7 +258,6 @@ tbody tr:last-child td { border-bottom: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Em monitores largos o cabeçalho acompanha a coluna central do conteúdo. */
 .main > header { padding-inline: max(36px, calc((100% - 1600px) / 2 + 36px)); }
-.main > header .source-picker { flex: 0 1 auto; width: auto; }
 .header-actions { flex: none; }
 .sync-btn span, .updated span { white-space: nowrap; }
 .menu-btn { place-items: center; padding: 0; }
@@ -275,18 +270,19 @@ main .profit-alerts .source-alert { margin: 0; }
 .company-tag { vertical-align: middle; margin-top: -2px; }
 /* Esconde de leitores de tela e do teclado o menu recolhido. */
 @media (max-width: 1024px) {
-  .sidebar { width: 280px; transform: translateX(-100%); visibility: hidden; transition: transform .25s, visibility .25s; }
+  .sidebar { width: min(304px, 88vw); transform: translateX(-100%); visibility: hidden; transition: transform .25s, visibility .25s; }
   .sidebar.open { transform: none; visibility: visible; box-shadow: var(--hub-shadow-raised); }
   .side-head { padding-right: 56px; }
+  .company-switch .logo { width: 232px; }
   .main { margin-left: 0; }
   .scrim { display: block; position: fixed; inset: 0; background: #070d1a88; z-index: 15; }
   .mobile-close, .menu-btn { display: grid; border: 0; background: var(--surface); }
   .main > header { padding-inline: 24px; }
+  .header-company { display: block; min-width: 0; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
   main { padding-right: 24px; padding-left: 24px; }
 }
 @media (max-width: 760px) {
   .main > header { padding-inline: 16px; }
-  .main > header .source-picker { flex: 1; }
   main { padding-right: 16px; padding-left: 16px; }
 }
 
@@ -585,6 +581,7 @@ details.report-card { display: block; justify-items: normal; }
 /* Telas baixas (notebook ou zoom): o menu inteiro cabe sem rolar. */
 @media (min-width: 1025px) and (max-height: 800px) {
   .side-head { height: 68px; }
+  .company-switch .source-menu { top: 66px; }
   .sidebar nav { padding: 4px 12px; }
   .sidebar nav button, .side-bottom > button { height: 37px; min-height: 37px; margin: 1px 0; }
   .nav-title { margin: 4px 0; }
@@ -615,6 +612,7 @@ details.report-card { display: block; justify-items: normal; }
   .sidebar nav button, .side-bottom > button { overflow: hidden; white-space: nowrap; transition: padding var(--compact), height var(--compact), min-height var(--compact), margin var(--compact), background-color .2s, color .2s; }
   .sidebar button span, .side-head .logo > div, .user > span { transition: opacity .2s; }
   .side-head .logo > div { flex: 0 0 148px; }
+  .company-switch .logo > div { flex-basis: 125px; }
   .user { height: 52px; }
   .nav-title { height: 16px; line-height: 16px; overflow: hidden; white-space: nowrap; transition: height var(--compact), margin var(--compact), color .2s; }
   .in-settings .sidebar { width: 60px; }
