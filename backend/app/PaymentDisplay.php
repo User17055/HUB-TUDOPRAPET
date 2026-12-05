@@ -40,13 +40,20 @@ final class PaymentDisplay
         ];
     }
 
+    /** Venda ainda não entregue: o Mercado Pago só marca a liberação depois da entrega e até lá mostra venda + 29 dias (conferido em 05/12/2026). */
+    public static function awaitingDelivery(array $row): bool
+    {
+        return ($row['provider'] ?? 'mercadolivre') === 'mercadolivre'
+            && in_array($row['shipment_status'] ?? '', ['pending', 'handling', 'ready_to_ship', 'shipped'], true);
+    }
+
     public static function pending(array $rows, DateTimeImmutable $today): array
     {
         $today = $today->setTime(0, 0);
         $end = $today->modify('+7 days');
         $all = ['amount' => 0.0, 'count' => 0, 'next_7_days' => 0.0,
             'next_at' => null, 'unconfirmed_count' => 0, 'overdue_amount' => 0.0, 'overdue_count' => 0,
-            'report_adjustment' => 0.0, 'report_adjustment_count' => 0];
+            'report_adjustment' => 0.0, 'report_adjustment_count' => 0, 'awaiting_delivery_amount' => 0.0, 'awaiting_delivery_count' => 0];
         foreach ($rows as $row) {
             $amounts = self::amounts($row);
             if ($amounts['status'] !== 'pending') continue;
@@ -55,6 +62,8 @@ final class PaymentDisplay
             $all['amount'] += $net;
             $all['count']++;
             if(abs((float)($amounts['report_adjustment']??0))>.005){$all['report_adjustment']+=$amounts['report_adjustment'];$all['report_adjustment_count']++;}
+            // Data provisória não entra em "libera em 7 dias" nem em "próxima".
+            if (self::awaitingDelivery($row)) { $all['awaiting_delivery_amount'] += $net; $all['awaiting_delivery_count']++; continue; }
             $value = $row['expected_release_at'] ?? null;
             if (!$value) continue;
             try { $date = new DateTimeImmutable($value, $today->getTimezone()); }
@@ -67,7 +76,7 @@ final class PaymentDisplay
             if ($date < $end) $all['next_7_days'] += $net;
             if ($all['next_at'] === null || $value < $all['next_at']) $all['next_at'] = $value;
         }
-        foreach (['amount', 'next_7_days', 'overdue_amount','report_adjustment'] as $key) $all[$key] = round($all[$key], 2);
+        foreach (['amount', 'next_7_days', 'overdue_amount','report_adjustment','awaiting_delivery_amount'] as $key) $all[$key] = round($all[$key], 2);
         return $all;
     }
 }

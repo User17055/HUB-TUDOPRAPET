@@ -70,6 +70,7 @@ try {
             HubRepository::setFullAlert((string)($body['item_id']??''),(string)($body['variation_id']??''),$alert===null||$alert===''?null:(int)$alert,$companies);Http::json(['ok'=>true]);
         }
         if($path==='/ml/listings'&&$method==='GET') Http::json(HubRepository::mlListings($companies));
+        if($path==='/ml/fees'&&$method==='GET') Http::json(MercadoLivre::fees((string)($_GET['item_id']??''),(float)($_GET['price']??0),$companies));
         if($path==='/mp/reconciliation'&&$method==='GET') Http::json(MpAccountReports::summary($companies));
         if($path==='/dre'&&$method==='GET') Http::json(HubRepository::dre((string)($_GET['month']??date('Y-m')),$companies));
         if($path==='/hub-products'&&$method==='GET') Http::json(['items'=>HubRepository::hubProducts($companies)]);

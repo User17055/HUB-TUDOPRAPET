@@ -211,6 +211,9 @@ CREATE TABLE IF NOT EXISTS ml_shipments (
   logistic_type VARCHAR(40) NULL,
   seller_cost DECIMAL(15,2) NULL,
   buyer_cost DECIMAL(15,2) NULL,
+  -- Situação do envio e entrega prevista: antes da entrega o Mercado Pago mostra uma data de liberação provisória (venda + 29 dias).
+  status VARCHAR(30) NULL,
+  estimated_delivery DATE NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -226,6 +229,8 @@ CREATE TABLE IF NOT EXISTS ml_listings (
   available_quantity INT NULL,
   status VARCHAR(30) NULL,
   listing_type VARCHAR(40) NULL,
+  -- Categoria do ML: define a tarifa de venda (tela Calculadora).
+  category_id VARCHAR(40) NULL,
   logistic_type VARCHAR(40) NULL,
   catalog_listing TINYINT(1) NULL,
   permalink VARCHAR(500) NULL,

@@ -308,10 +308,11 @@ main .profit-strip .info, main .summary-strip .info { margin-left: 4px; }
 
 /* ===== Tabelas: números à direita e tudo dentro da largura; sem espaço, cada linha vira um cartão ===== */
 .table-wrap { container-type: inline-size; }
-.products-table th, .products-table td { padding-left: 9px; padding-right: 9px; }
+.products-table th, .products-table td { padding-left: 6px; padding-right: 6px; }
 .products-table th:first-child, .products-table td:first-child { padding-left: 22px; }
 .products-table th:last-child, .products-table td:last-child { padding-right: 22px; }
-.products-table th { white-space: normal; vertical-align: bottom; line-height: 1.35; font-size: 11px; }
+/* Título da coluna sempre numa linha (pedido do usuário): com 10px e 6px de margem, a tabela do Full cabe em 1536px a 100% com ~28px de folga. */
+.products-table th { white-space: nowrap; vertical-align: bottom; line-height: 1.35; font-size: 10px; letter-spacing: 0; }
 .products-table td { font-size: 13.5px; }
 .products-table td.wide { white-space: normal; min-width: 190px; }
 .products-table th.num, .products-table td.num { text-align: right; }
@@ -487,6 +488,7 @@ button.secondary.icon-only { width: 40px; padding: 0; display: grid; place-items
 .calc-targets > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 4px; border-top: 1px solid #f0f3f7; }
 .calc-targets dt { color: var(--muted); font-size: 14px; }
 .calc-targets dd { margin: 0; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.calc-targets .link-button { margin: 0; }
 @media (max-width: 760px) {
   .bank-panel { padding: 20px; }
   .bank-panel .table-wrap { margin: 0 -20px; }

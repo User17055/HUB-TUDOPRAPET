@@ -61,6 +61,7 @@ export const api = {
   reportTemplates: () => request('/settings/reports/templates', { method: 'POST', body: '{}' }),
   sendReport: (kind) => request('/settings/reports/send', { method: 'POST', body: JSON.stringify({ kind }) }),
   mlListings: (company) => request(`/ml/listings?${scoped(company)}`),
+  mlFees: (itemId, price) => request(`/ml/fees?${new URLSearchParams({ item_id: itemId, price })}`),
   associateListing: (itemId, variationId, parts) => request('/ml/listings/associate', { method: 'POST', body: JSON.stringify({ item_id: itemId, variation_id: variationId, parts }) }),
   hubProducts: (company) => request(`/hub-products?${scoped(company)}`),
   searchHubProducts: (company, text) => request(`/hub-products/search?${scoped(company, { q: text })}`),

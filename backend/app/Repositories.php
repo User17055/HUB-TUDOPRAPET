@@ -50,21 +50,21 @@ final class HubRepository
     }
 
     /** Valor ausente (null) não apaga o que já foi consultado. */
-    public static function upsertMlShipment(string $id, ?string $logisticType, ?float $sellerCost, ?float $buyerCost): void
+    public static function upsertMlShipment(string $id, ?string $logisticType, ?float $sellerCost, ?float $buyerCost, ?string $status=null, ?string $estimatedDelivery=null): void
     {
-        Database::connection()->prepare('INSERT INTO ml_shipments(shipment_id,logistic_type,seller_cost,buyer_cost) VALUES(?,?,?,?)
-          ON DUPLICATE KEY UPDATE logistic_type=COALESCE(VALUES(logistic_type),logistic_type),seller_cost=COALESCE(VALUES(seller_cost),seller_cost),buyer_cost=COALESCE(VALUES(buyer_cost),buyer_cost)')->execute([$id,$logisticType,$sellerCost,$buyerCost]);
+        Database::connection()->prepare('INSERT INTO ml_shipments(shipment_id,logistic_type,seller_cost,buyer_cost,status,estimated_delivery) VALUES(?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE logistic_type=COALESCE(VALUES(logistic_type),logistic_type),seller_cost=COALESCE(VALUES(seller_cost),seller_cost),buyer_cost=COALESCE(VALUES(buyer_cost),buyer_cost),status=COALESCE(VALUES(status),status),estimated_delivery=COALESCE(VALUES(estimated_delivery),estimated_delivery)')->execute([$id,$logisticType,$sellerCost,$buyerCost,$status,$estimatedDelivery]);
     }
 
     /** Anúncio visto num pedido ou na lista de anúncios do ML. Nunca mexe na associação com o produto; campo ausente fica como está. */
     public static function upsertMlListing(array $x): void
     {
-        $sql='INSERT INTO ml_listings(company_id,item_id,variation_id,title,sku,price,available_quantity,status,listing_type,logistic_type,catalog_listing,permalink,thumbnail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+        $sql='INSERT INTO ml_listings(company_id,item_id,variation_id,title,sku,price,available_quantity,status,listing_type,category_id,logistic_type,catalog_listing,permalink,thumbnail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           ON DUPLICATE KEY UPDATE title=VALUES(title),sku=COALESCE(VALUES(sku),sku),price=COALESCE(VALUES(price),price),available_quantity=COALESCE(VALUES(available_quantity),available_quantity),status=COALESCE(VALUES(status),status),
-          listing_type=COALESCE(VALUES(listing_type),listing_type),logistic_type=COALESCE(VALUES(logistic_type),logistic_type),catalog_listing=COALESCE(VALUES(catalog_listing),catalog_listing),permalink=COALESCE(VALUES(permalink),permalink),thumbnail=COALESCE(VALUES(thumbnail),thumbnail)';
+          listing_type=COALESCE(VALUES(listing_type),listing_type),category_id=COALESCE(VALUES(category_id),category_id),logistic_type=COALESCE(VALUES(logistic_type),logistic_type),catalog_listing=COALESCE(VALUES(catalog_listing),catalog_listing),permalink=COALESCE(VALUES(permalink),permalink),thumbnail=COALESCE(VALUES(thumbnail),thumbnail)';
         $sku=trim((string)($x['sku']??''));
         Database::connection()->prepare($sql)->execute([(int)$x['company_id'],(string)$x['item_id'],(string)($x['variation_id']??''),mb_substr((string)($x['title']??'Anúncio sem título'),0,255),$sku!==''?$sku:null,
-            $x['price']??null,$x['available_quantity']??null,$x['status']??null,$x['listing_type']??null,$x['logistic_type']??null,isset($x['catalog_listing'])?(int)(bool)$x['catalog_listing']:null,$x['permalink']??null,$x['thumbnail']??null]);
+            $x['price']??null,$x['available_quantity']??null,$x['status']??null,$x['listing_type']??null,$x['category_id']??null,$x['logistic_type']??null,isset($x['catalog_listing'])?(int)(bool)$x['catalog_listing']:null,$x['permalink']??null,$x['thumbnail']??null]);
     }
 
     /** Anúncios ativos da empresa, um por item_id (as variações dividem a mesma promoção). Os que saíram do ar perdem a promoção gravada. */
@@ -331,8 +331,8 @@ final class HubRepository
     {
         self::flowRange('mercadolivre',$from,$to);
         $db=Database::connection();
-        $stmt=$db->prepare("SELECT r.provider,r.company_id,r.payment_id,r.order_id,r.approved_at,r.expected_release_at,r.released_at,r.gross_amount,r.fees_amount,r.net_amount,r.release_status,r.raw_json,r.reconciliation_status,o.buyer,o.pack_id,o.items_json,o.sold_at
-            FROM marketplace_receivables r LEFT JOIN ml_orders o ON o.order_id=r.order_id
+        $stmt=$db->prepare("SELECT r.provider,r.company_id,r.payment_id,r.order_id,r.approved_at,r.expected_release_at,r.released_at,r.gross_amount,r.fees_amount,r.net_amount,r.release_status,r.raw_json,r.reconciliation_status,o.buyer,o.pack_id,o.items_json,o.sold_at,s.status shipment_status,s.estimated_delivery
+            FROM marketplace_receivables r LEFT JOIN ml_orders o ON o.order_id=r.order_id LEFT JOIN ml_shipments s ON s.shipment_id=o.shipment_id
             WHERE r.provider IN ('mercadolivre','mercadopago_shipping') AND ".self::inCompanies($companies,'r.company_id')." AND COALESCE(o.sold_at,r.approved_at)>=? AND COALESCE(o.sold_at,r.approved_at)<DATE_ADD(?,INTERVAL 1 DAY)
             ORDER BY COALESCE(o.sold_at,r.approved_at) DESC LIMIT 5000");
         $stmt->execute([$from,$to]);
@@ -346,7 +346,9 @@ final class HubRepository
             $net=$display['net'];
             $items[]=['company_id'=>(int)$r['company_id'],'payment_id'=>$r['payment_id'],'order_id'=>$r['order_id'],'ref'=>$r['pack_id']?:$r['order_id'],'sold_at'=>$r['sold_at']??$r['approved_at'],'buyer'=>$r['buyer'],
                 'items'=>array_map(static fn($i)=>$i['title']??'',$orderItems=json_decode((string)$r['items_json'],true)?:[]),'thumbnail'=>$thumbs[(string)($orderItems[0]['item_id']??'')]??null,'gross'=>$display['gross'],'fees'=>(float)$r['fees_amount'],'deductions'=>$display['deductions'],'net'=>$net,'net_confirmed'=>$display['net_confirmed'],'api_net'=>$display['api_net'],'net_source'=>$display['net_source'],'report_adjustment'=>$display['report_adjustment'],'report_entry_id'=>$display['report_entry_id'],
-                'release_at'=>$r['released_at']??$r['expected_release_at'],'status'=>$status];
+                'release_at'=>$r['released_at']??$r['expected_release_at'],'status'=>$status,
+                // Antes da entrega a data do Mercado Pago é provisória: a tela mostra a entrega prevista.
+                'awaiting_delivery'=>$status==='pending'&&PaymentDisplay::awaitingDelivery($r),'delivery_eta'=>$r['estimated_delivery']];
             $last=array_key_last($items);
             $items[$last]['kind']=$r['provider']==='mercadopago_shipping'?'freight_credit':'sale';
             if($r['provider']==='mercadopago_shipping'){
@@ -363,8 +365,9 @@ final class HubRepository
             if($r['provider']==='mercadopago_shipping'){$t['shipping_'.$status]+=$net;$t['shipping_count']++;}
         }
         // A liberar de todas as vendas (não só do período) e o que libera nos próximos 7 dias.
-        $pendingRows=$db->query("SELECT provider,company_id,payment_id,gross_amount,net_amount,release_status,reconciliation_status,expected_release_at,raw_json
-            FROM marketplace_receivables WHERE provider IN ('mercadolivre','mercadopago_shipping') AND (reconciliation_status IN ('expected','divergent') OR release_status IS NULL OR release_status<>'released') AND ".self::inCompanies($companies,'company_id'))->fetchAll();
+        $pendingRows=$db->query("SELECT r.provider,r.company_id,r.payment_id,r.gross_amount,r.net_amount,r.release_status,r.reconciliation_status,r.expected_release_at,r.raw_json,s.status shipment_status
+            FROM marketplace_receivables r LEFT JOIN ml_orders o ON o.order_id=r.order_id LEFT JOIN ml_shipments s ON s.shipment_id=o.shipment_id
+            WHERE r.provider IN ('mercadolivre','mercadopago_shipping') AND (r.reconciliation_status IN ('expected','divergent') OR r.release_status IS NULL OR r.release_status<>'released') AND ".self::inCompanies($companies,'r.company_id'))->fetchAll();
         foreach($pendingRows as &$pendingRow)$pendingRow=array_merge($pendingRow,$adjustments[$pendingRow['company_id'].':'.$pendingRow['payment_id']]??[]);unset($pendingRow);
         $today=new DateTimeImmutable('today',new DateTimeZone('America/Sao_Paulo'));
         $all=PaymentDisplay::pending($pendingRows,$today);

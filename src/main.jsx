@@ -378,7 +378,7 @@ function AbcCards({ products }) {
 }
 
 function CostHeaders({ unit = false }) {
-  const suffix = unit ? <><wbr />/UN.</> : null;
+  const suffix = unit ? '/UN.' : null;
   return <><th className="num" title="Custo de aquisição dos produtos">COMPRA{suffix}</th><th className="num" title="Custo operacional: reduz o lucro e não gera crédito de ICMS">OPERACIONAL{suffix}</th><th className="num" title="Compra + operacional, já incluídos no cálculo do lucro">CUSTO TOTAL{suffix}</th></>;
 }
 
@@ -720,14 +720,14 @@ function ReceivablesPage({ setPage, company, companies, revision = 0 }) {
   const needle = normalizeText(query.trim());
   const items = useMemo(() => (data?.items || []).filter(x => x.status !== 'cancelled' && (tab === 'all' || x.status === tab) && (kind === 'all' || (x.kind || 'sale') === kind) && (!needle || normalizeText(`${x.buyer} ${x.ref} ${x.items.join(' ')}`).includes(needle))), [data, tab, needle, kind]);
   const exportCsv = () => downloadCsv(`recebimentos-mercado-pago-${range.from}-a-${range.to}.csv`, ['Tipo', 'Data da operação', 'Referência', 'Comprador', 'Itens', 'Bruto', 'Deduções totais', 'Líquido', 'Compra da venda', 'Operacional da venda', 'Custo total da venda', 'Liberação', 'Situação'],
-    items.map(x => { const costs = costFor(x); return [x.kind === 'freight_credit' ? 'Crédito de frete' : 'Venda', csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), x.deductions == null ? '' : csvMoney(x.deductions), x.net === null ? '' : csvMoney(x.net), costs ? csvMoney(costs.purchase_cost) : '', costs ? csvMoney(costs.operational_cost) : '', costs ? csvMoney(costs.cost) : '', csvDate(x.release_at), x.status === 'released' ? 'Liberado' : 'A liberar']; }));
+    items.map(x => { const costs = costFor(x); return [x.kind === 'freight_credit' ? 'Crédito de frete' : 'Venda', csvDate(x.sold_at), x.ref, x.buyer || '', x.items.join(' | '), csvMoney(x.gross), x.deductions == null ? '' : csvMoney(x.deductions), x.net === null ? '' : csvMoney(x.net), costs ? csvMoney(costs.purchase_cost) : '', costs ? csvMoney(costs.operational_cost) : '', costs ? csvMoney(costs.cost) : '', x.awaiting_delivery ? '' : csvDate(x.release_at), x.status === 'released' ? 'Liberado' : x.awaiting_delivery ? 'Aguardando entrega' : 'A liberar']; }));
   const today = isoDate(new Date());
   const spDateTime = iso => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const indicators = [
     ['Saldo líquido da conta', bank?.amount, '#2cba83', bank?.as_of ? `Extrato solicitado em ${spDateTime(bank.as_of)}${bank.stale ? ' · Desatualizado' : ''}` : 'Aguardando extrato oficial', 'Saldo disponível na conta Mercado Pago após as movimentações registradas no extrato, incluindo saques, débitos e compensações. Valores ainda a liberar e dívidas futuras ficam separados. Este é um retrato do extrato, atualizado periodicamente.', CircleCheck],
     ['A liberar', t?.pending, '#e0a100', t ? countLabel(t.pending_count, 'operação', 'operações') : ' ', 'Valor líquido das vendas e créditos de frete do período aguardando liberação pelo Mercado Pago.', Clock3],
-    ['A liberar no relatório', all?.amount, '#009fe3', all ? countLabel(all.count, 'operação', 'operações') : ' ', 'Soma das vendas e créditos de frete importados que ainda aguardam liberação, de qualquer data. Outros ajustes da conta podem fazer o a receber do Mercado Pago diferir deste relatório.', Hourglass],
-    ['Libera em 7 dias', all?.next_7_days, '#8170ff', all?.next_at ? `Próxima em ${shortDate(all.next_at)}` : 'Nada agendado', 'Quanto do total a liberar tem liberação prevista para os próximos 7 dias.', CalendarClock],
+    ['A liberar no relatório', all?.amount, '#009fe3', all ? countLabel(all.count, 'operação', 'operações') + (all.awaiting_delivery_count ? ` · ${all.awaiting_delivery_count} aguardando entrega` : '') : ' ', 'Soma das vendas e créditos de frete importados que ainda aguardam liberação, de qualquer data. Outros ajustes da conta podem fazer o a receber do Mercado Pago diferir deste relatório.', Hourglass],
+    ['Libera em 7 dias', all?.next_7_days, '#8170ff', all?.next_at ? `Próxima em ${shortDate(all.next_at)}` : 'Nada agendado', 'Quanto do total a liberar tem liberação prevista para os próximos 7 dias. Vendas ainda não entregues ficam de fora: o Mercado Pago só marca a data de liberação depois da entrega.', CalendarClock],
   ];
   return <>
     <section className="page-heading"><div><h1><PageIcon name="Recebimentos"/>Recebimentos<Info>Vendas e créditos de frete recebidos do Mercado Pago. O período usa a data da venda ou da aprovação do crédito. O saldo líquido da conta vem do extrato oficial, com a data da consulta. O histórico de recebimentos liberados aparece separado. Use o filtro Créditos de frete para separar essas operações. Valores sem líquido confirmado ficam fora dos totais.</Info></h1></div></section>
@@ -772,6 +772,7 @@ function ReceivablesPage({ setPage, company, companies, revision = 0 }) {
           <td className="num" data-label="Líquido"><b>{x.net === null ? 'A confirmar' : BRL.format(x.net)}</b>{x.net_source === 'official_report' && <small>Ajuste do relatório: {BRL.format(x.report_adjustment)}</small>}</td>
           <CostCells purchase={costFor(x)?.purchase_cost} operational={costFor(x)?.operational_cost} total={costFor(x)?.cost} />
           <td className="release-cell" data-label="Liberação">{x.status === 'released' ? <span className="status">Liberado{x.release_at ? ` em ${shortDate(x.release_at)}` : ''}</span>
+            : x.awaiting_delivery ? <span className="status a-conciliar" title={`O Mercado Pago só marca a data de liberação depois da entrega${x.release_at ? `. Data provisória dele: ${shortDate(x.release_at)}` : ''}.`}>Aguardando entrega{x.delivery_eta ? ` · prevista ${shortDate(x.delivery_eta)}` : ''}</span>
             : <span className={`status ${x.release_at && String(x.release_at).slice(0, 10) < today ? 'vencido' : 'a-conciliar'}`}>{x.release_at ? `Libera em ${shortDate(x.release_at)}` : 'Sem data prevista'}</span>}</td>
         </tr>)}</tbody></table>
         {data && items.length === 0 && <div className="empty-row">{needle || tab !== 'all' ? 'Nada encontrado com esse filtro.' : 'Nenhuma operação neste período.'}</div>}
@@ -1112,6 +1113,19 @@ function CalculatorPage({ listing, onClear, setPage, company, companies }) {
   const parts = listing?.components || [];
   const [monofasico, setMonofasico] = useState(parts.length > 0 && parts.every(p => p.monofasico));
   const [icms, setIcms] = useState(!parts.length || parts.some(p => p.icms));
+  // Tarifa e frete do ML para o preço digitado (mudam com a faixa de preço): preenchem os campos, que continuam editáveis.
+  const [ml, setMl] = useState(null);
+  useEffect(() => {
+    const price = parseMoney(form.price);
+    if (!listing || !(price > 0)) return;
+    let stale = false;
+    const timer = setTimeout(() => api.mlFees(listing.item_id, price).then(f => {
+      if (stale) return;
+      setMl({ ...f, price });
+      setForm(old => ({ ...old, feeRate: text(f.fee_rate), feeFixed: text(f.fee_fixed), shipping: f.shipping == null ? old.shipping : text(f.shipping) }));
+    }).catch(e => { if (!stale) setMl({ error: e.message }); }), 500);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [listing, form.price]);
   const tax = companies.find(c => String(c.id) === owner)?.tax || NO_TAX; const real = tax.tax_regime === 'real';
   const values = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, parseMoney(v) ?? 0]));
   const invalid = Object.values(values).some(v => !(v >= 0));
@@ -1120,9 +1134,10 @@ function CalculatorPage({ listing, onClear, setPage, company, companies }) {
   const ready = !invalid && values.purchase > 0;
   const field = (k, label, hint) => <label key={k}>{label}<input inputMode="decimal" value={form[k]} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} placeholder="0,00" aria-invalid={!(values[k] >= 0)} />{hint && <small>{hint}</small>}</label>;
   const rows = r ? [['Preço de venda', values.price, 'total'], ['(−) Tarifa do ML', -r.fee], ['(−) Frete do vendedor', -values.shipping], ['(−) Impostos', -r.taxes], ['(−) Custo de compra', -values.purchase], ['(−) Custo operacional', -values.operational], ['(=) Lucro por venda', r.profit, 'total']] : [];
-  const target = margin => { const price = priceForMargin(input, margin); return price === null ? 'Não alcança' : BRL.format(price); };
+  const target = margin => { const price = priceForMargin(input, margin); return price === null ? 'Não alcança' : <button type="button" className="link-button" title="Usar este preço" onClick={() => setForm(f => ({ ...f, price: text(price) }))}>{BRL.format(price)}</button>; };
+  const fromMl = ml?.price != null ? `Do ML para ${BRL.format(ml.price)}` : null;
   return <>
-    <section className="page-heading"><div><h1><PageIcon name="Calculadora"/>Calculadora<Info>Simula uma venda no Mercado Livre: quanto sobra e qual preço dá a margem que você quer. O imposto segue o regime e as alíquotas da empresa em Configurações, com a mesma regra usada nas vendas. Nada aqui altera o anúncio. Na tela Anúncios, o ícone da calculadora traz preço, custos e a tarifa média cobrada nos últimos 30 dias.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Escolher anúncio</button></section>
+    <section className="page-heading"><div><h1><PageIcon name="Calculadora"/>Calculadora<Info>Simula uma venda no Mercado Livre: quanto sobra e qual preço dá a margem que você quer. Com um anúncio escolhido, a tarifa e o frete grátis vêm do próprio ML para o preço digitado (categoria e tipo do anúncio). O imposto segue o regime e as alíquotas da empresa em Configurações, com a mesma regra usada nas vendas. Nada aqui altera o anúncio.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Escolher anúncio</button></section>
     {listing && <div className="panel calc-listing"><Thumb src={listing.thumbnail} /><div><strong>{listing.title}</strong><small>{listing.item_id} · SKU {listing.sku || '—'}</small><span className="ml-tags"><PromoTags promo={listing.promo} /></span></div><button className="secondary" onClick={onClear}>Limpar</button></div>}
     {(real ? tax.icms === null || tax.pis_cofins === null : tax.tax_rate === null) && <Alert>Falta a alíquota desta empresa: o lucro abaixo ainda não desconta todos os impostos. <button className="link-button" onClick={() => setPage('Configurações', 'Impostos')}>Configurar</button></Alert>}
     {listing && !parts.length && <Alert>Este anúncio não está associado a um produto: informe os custos à mão.</Alert>}
@@ -1132,18 +1147,20 @@ function CalculatorPage({ listing, onClear, setPage, company, companies }) {
           <label>Empresa<select value={owner} onChange={e => setOwner(e.target.value)}>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small>{taxSummary(tax)}</small></label>
           {field('price', 'Preço de venda (R$)', listing?.promo?.price != null ? `Preço sem promoção: ${BRL.format(listing.promo.regular_price)}` : null)}
           {field('purchase', 'Custo de compra (R$)')}{field('operational', 'Custo operacional (R$)')}
-          {field('feeRate', 'Tarifa do ML (%)', listing?.fee_rate_30d != null ? 'Média das vendas dos últimos 30 dias' : null)}{field('feeFixed', 'Tarifa fixa do ML (R$)')}
-          {field('shipping', 'Frete pago pelo vendedor (R$)')}{field('margin', 'Margem desejada (%)')}
+          {field('feeRate', 'Tarifa do ML (%)', fromMl ? `${fromMl} (${LISTING_TYPES[ml.listing_type] || ml.listing_type})` : listing?.fee_rate_30d != null ? 'Média das vendas dos últimos 30 dias' : listing ? null : 'Escolha um anúncio para trazer a tarifa do ML')}{field('feeFixed', 'Tarifa fixa do ML (R$)', fromMl)}
+          {field('shipping', 'Frete pago pelo vendedor (R$)', ml?.shipping != null && fromMl ? `Frete grátis do ML para ${BRL.format(ml.price)}` : null)}{field('margin', 'Margem desejada (%)')}
           {real && <label className="tax-check"><input type="checkbox" checked={icms} onChange={e => setIcms(e.target.checked)} />Paga ICMS</label>}
           {real && <label className="tax-check"><input type="checkbox" checked={monofasico} onChange={e => setMonofasico(e.target.checked)} />Monofásico (sem PIS/COFINS)</label>}
         </form>
         {invalid && <div className="flow-inline-error"><AlertCircle size={15} />Há um valor inválido: use números como 12,50.</div>}
+        {ml?.error && <div className="flow-inline-error"><AlertCircle size={15} />Não deu para buscar as tarifas no ML agora ({ml.error}). Os campos ficam com o último valor.</div>}
       </article>
       <article className="panel dre-panel" aria-live="polite"><h2>Resultado</h2>
         {r ? <><div className="calc-result"><div><span>Lucro por venda</span><strong className={signed(r.profit)}>{BRL.format(r.profit)}</strong></div><div><span>Margem</span><strong className={signed(r.margin)}>{PCT(r.margin)}</strong></div></div>
           <table className="dre-table"><tbody>{rows.map(([label, value, kind]) => <tr key={label} className={kind || ''}><td>{label}</td><td className={`num ${kind && label.startsWith('(=)') ? signed(value) : ''}`}>{BRL.format(value || 0)}</td></tr>)}</tbody></table></>
           : <div className="empty-row">Informe o preço de venda para ver o lucro.</div>}
         {ready && <dl className="calc-targets"><div><dt>Preço para não ter prejuízo</dt><dd>{target(0)}</dd></div><div><dt>Preço para {PCT(values.margin)} de margem</dt><dd>{target(values.margin)}</dd></div></dl>}
+        {ready && listing && <p className="tax-note">Calculado com a tarifa e o frete do preço atual. O ML muda o frete por faixa de preço: clique no preço para conferir.</p>}
       </article>
     </section>
   </>;

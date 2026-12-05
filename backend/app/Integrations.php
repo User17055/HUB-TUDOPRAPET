@@ -53,6 +53,23 @@ final class MercadoLivre
         return $token;
     }
 
+    /** Tarifa de venda e frete que o vendedor paga neste anúncio, a este preço, como o ML cobra hoje (tela Calculadora). shipping null = o ML não cotou. */
+    public static function fees(string $itemId, float $price, array $companies): array
+    {
+        $s=Database::connection()->prepare('SELECT company_id,listing_type,category_id FROM ml_listings WHERE item_id=? LIMIT 1');$s->execute([$itemId]);$item=$s->fetch();
+        if(!$item||!in_array((int)$item['company_id'],$companies,true)) throw new InvalidArgumentException('Anúncio não encontrado.');$company=$item['company_id'];
+        if(!($price>0&&$price<10000000)) throw new InvalidArgumentException('Informe o preço de venda.');
+        $token=self::token((int)$company);$headers=['headers'=>['Authorization: Bearer '.$token['access_token'],'Accept: application/json']];
+        // Categoria e tipo vêm da sincronização; o /items do ML leva de 4 a 6 s, então só é consultado antes de a sincronização gravar a categoria.
+        if(!$item['category_id']||!$item['listing_type']){$b=Http::request('GET','https://api.mercadolibre.com/items/'.rawurlencode($itemId).'?attributes=category_id,listing_type_id',$headers);$item=['category_id'=>$b['category_id']??'','listing_type'=>$b['listing_type_id']??''];}
+        $fee=Http::request('GET','https://api.mercadolibre.com/sites/MLB/listing_prices?'.http_build_query(['price'=>$price,'listing_type_id'=>$item['listing_type'],'category_id'=>$item['category_id']]),$headers);
+        if(!isset($fee['sale_fee_details']['percentage_fee'])) throw new RuntimeException("O ML não devolveu a tarifa do anúncio {$itemId}.");
+        // Frete grátis: o list_cost já vem com o desconto do ML; é o que sai do repasse por unidade (conferido com as vendas em 05/12/2026).
+        try{$ship=Http::request('GET','https://api.mercadolibre.com/users/'.rawurlencode((string)$token['external_user_id']).'/shipping_options/free?'.http_build_query(['item_id'=>$itemId,'item_price'=>$price]),$headers);$shipping=$ship['coverage']['all_country']['list_cost']??null;}
+        catch(RuntimeException $e){error_log("frete da calculadora {$itemId}: {$e->getMessage()}");$shipping=null;}
+        return ['listing_type'=>(string)$item['listing_type'],'fee_rate'=>(float)$fee['sale_fee_details']['percentage_fee'],'fee_fixed'=>(float)($fee['sale_fee_details']['fixed_fee']??0),'shipping'=>$shipping===null?null:(float)$shipping];
+    }
+
     /** @param int|null $daysBack carga do histórico (php bin/sync.php mercadolivre-historico 120); o normal é SYNC_DAYS_BACK. */
     public static function sync(int $company, ?int $daysBack=null): int
     {
@@ -62,6 +79,8 @@ final class MercadoLivre
         $seller=(string)$token['external_user_id'];$db=Database::connection();
         // Frete já consultado de pedido com mais de 10 dias não muda; repasse já liberado, conciliado ou cancelado não precisa voltar ao Mercado Pago.
         $knownShipments=array_flip($db->query("SELECT DISTINCT s.shipment_id FROM ml_shipments s JOIN ml_orders o ON o.shipment_id=s.shipment_id WHERE s.seller_cost IS NOT NULL AND o.sold_at<DATE_SUB(NOW(),INTERVAL 10 DAY)")->fetchAll(PDO::FETCH_COLUMN));
+        // O envio volta a ser consultado até terminar: a data de liberação do Mercado Pago só vale depois da entrega.
+        $doneShipments=array_flip($db->query("SELECT shipment_id FROM ml_shipments WHERE status IN ('delivered','not_delivered','cancelled')")->fetchAll(PDO::FETCH_COLUMN));
         $finalPayments=array_flip($db->query("SELECT payment_id FROM marketplace_receivables WHERE provider='mercadolivre' AND (reconciliation_status IN ('reconciled','cancelled') OR release_status='released')")->fetchAll(PDO::FETCH_COLUMN));
         $since=date('Y-m-d',strtotime('-'.($daysBack??(int)Env::get('SYNC_DAYS_BACK','45')).' days')).'T00:00:00.000-03:00';
         $seenShipments=[];
@@ -82,15 +101,19 @@ final class MercadoLivre
                 // Tags do pedido no ML (catalog, order_has_discount...) e reclamação aberta (mediations), para aparecer na venda.
                 'tags'=>array_values(array_unique(array_merge(array_map('strval',$order['tags']??[]),empty($order['mediations'])?[]:['mediation'])))]); $count++;
             // Um envio pode ser de vários pedidos do mesmo pacote: consulta uma vez por rodada.
-            if($shipmentId!==''&&!isset($knownShipments[$shipmentId])&&!isset($seenShipments[$shipmentId])){
-                $seenShipments[$shipmentId]=true;$sellerCost=null;$buyerCost=null;$logistic=null;
+            if($shipmentId!==''&&!(isset($knownShipments[$shipmentId])&&isset($doneShipments[$shipmentId]))&&!isset($seenShipments[$shipmentId])){
+                $seenShipments[$shipmentId]=true;$sellerCost=null;$buyerCost=null;$logistic=null;$shipStatus=null;$eta=null;
                 try{
-                    $costs=Http::request('GET','https://api.mercadolibre.com/shipments/'.rawurlencode($shipmentId).'/costs',['headers'=>array_merge($headers,['x-format-new: true'])]);
-                    $sellerCost=0.0;foreach($costs['senders']??[] as $sender)if((string)($sender['user_id']??'')===$seller)$sellerCost+=(float)($sender['cost']??0);
-                    $buyerCost=(float)($costs['receiver']['cost']??0);
-                    $logistic=(string)(Http::request('GET','https://api.mercadolibre.com/shipments/'.rawurlencode($shipmentId),['headers'=>array_merge($headers,['x-format-new: true'])])['logistic']['type']??'')?:null;
-                }catch(Throwable $e){if(str_contains($e->getMessage(),'HTTP 404')){$sellerCost=0.0;$buyerCost=0.0;}/* outros erros: tenta na próxima sincronização */}
-                HubRepository::upsertMlShipment($shipmentId,$logistic,$sellerCost,$buyerCost);
+                    if(!isset($knownShipments[$shipmentId])){
+                        $costs=Http::request('GET','https://api.mercadolibre.com/shipments/'.rawurlencode($shipmentId).'/costs',['headers'=>array_merge($headers,['x-format-new: true'])]);
+                        $sellerCost=0.0;foreach($costs['senders']??[] as $sender)if((string)($sender['user_id']??'')===$seller)$sellerCost+=(float)($sender['cost']??0);
+                        $buyerCost=(float)($costs['receiver']['cost']??0);
+                    }
+                    $shipment=Http::request('GET','https://api.mercadolibre.com/shipments/'.rawurlencode($shipmentId),['headers'=>array_merge($headers,['x-format-new: true'])]);
+                    $logistic=(string)($shipment['logistic']['type']??'')?:null;$shipStatus=(string)($shipment['status']??'')?:null;
+                    $eta=substr((string)($shipment['lead_time']['estimated_delivery_time']['date']??''),0,10)?:null;
+                }catch(Throwable $e){if(str_contains($e->getMessage(),'HTTP 404')){if(!isset($knownShipments[$shipmentId])){$sellerCost=0.0;$buyerCost=0.0;}$shipStatus='cancelled';}/* outros erros: tenta na próxima sincronização */}
+                HubRepository::upsertMlShipment($shipmentId,$logistic,$sellerCost,$buyerCost,$shipStatus,$eta);
             }
             foreach($order['payments']??[] as $payment){
                 if(empty($payment['id'])||isset($finalPayments[(string)$payment['id']]))continue;$detail=$payment;
@@ -141,7 +164,7 @@ final class MercadoLivre
         foreach(array_chunk(array_values(array_unique($ids)),self::ITEMS_PER_REQUEST) as $chunk){
             foreach(self::listingItems($chunk,$headers,['include_attributes'=>'all']) as $wrapper){
                 $b=$wrapper['body']??[];if(($wrapper['code']??0)!==200||empty($b['id']))continue;
-                $base=['company_id'=>self::$company,'item_id'=>$b['id'],'status'=>$b['status']??null,'listing_type'=>$b['listing_type_id']??null,'logistic_type'=>$b['shipping']['logistic_type']??null,'catalog_listing'=>!empty($b['catalog_listing']),'permalink'=>$b['permalink']??null,'thumbnail'=>ListingPhoto::fromItem($b)];
+                $base=['company_id'=>self::$company,'item_id'=>$b['id'],'status'=>$b['status']??null,'listing_type'=>$b['listing_type_id']??null,'category_id'=>$b['category_id']??null,'logistic_type'=>$b['shipping']['logistic_type']??null,'catalog_listing'=>!empty($b['catalog_listing']),'permalink'=>$b['permalink']??null,'thumbnail'=>ListingPhoto::fromItem($b)];
                 if(empty($b['variations'])){HubRepository::upsertMlListing($base+['variation_id'=>'','title'=>$b['title']??'','sku'=>$skuOf($b),'price'=>$b['price']??null,'available_quantity'=>$b['available_quantity']??null]);$count++;continue;}
                 foreach($b['variations'] as $v){
                     $names=implode(' / ',array_filter(array_map(static fn($c)=>$c['value_name']??null,$v['attribute_combinations']??[])));
