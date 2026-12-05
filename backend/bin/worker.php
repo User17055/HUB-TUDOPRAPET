@@ -14,7 +14,8 @@ echo "Worker São Francisco Pet iniciado.\n";
 $slot=0;
 while(true){
     // Relatórios do WhatsApp na hora marcada, sem esperar a sincronização; falhou, tenta de novo em 10 minutos.
-    if($slot!==intdiv(time(),600)){$slot=intdiv(time(),600);try{if($sent=Reports::run())echo "relatórios enviados: {$sent}\n";}catch(Throwable $e){error_log("relatórios: {$e->getMessage()}");}}
+    if($slot!==intdiv(time(),600)){$slot=intdiv(time(),600);try{if($sent=Reports::run())echo "relatórios enviados: {$sent}\n";}catch(Throwable $e){error_log("relatórios: {$e->getMessage()}");}
+        try{if($sent=Reports::fullAlerts())echo "avisos do Full enviados: {$sent}\n";}catch(Throwable $e){error_log("avisos do Full: {$e->getMessage()}");}}
     $db=Database::connection();$db->beginTransaction();
     $row=$db->query("SELECT * FROM webhook_events WHERE status IN ('queued','failed') AND available_at<=NOW() AND attempts<6 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")->fetch();
     if(!$row){$db->commit();sleep(2);continue;}

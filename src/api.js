@@ -69,6 +69,7 @@ export const api = {
   receivables: (company, from, to) => cachedRequest(`receivables|${company}|${from}|${to}`, `/ml/receivables?${scoped(company, { from, to })}`),
   peekReceivables: (company, from, to) => cashFlowCache.get(`receivables|${company}|${from}|${to}`)?.data,
   fullInventory: (company) => request(`/ml/full?${scoped(company)}`),
+  setFullAlert: (company, itemId, variationId, alert) => request('/ml/full/alert', { method: 'POST', body: JSON.stringify({ company, item_id: itemId, variation_id: variationId, alert }) }),
   dre: (company, month) => request(`/dre?${scoped(company, { month })}`),
   addExpense: (company, expense) => request('/expenses', { method: 'POST', body: JSON.stringify({ ...expense, company }) }),
   deleteExpense: (id) => request('/expenses/delete', { method: 'POST', body: JSON.stringify({ id }) }),

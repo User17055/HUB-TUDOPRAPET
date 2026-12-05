@@ -19,6 +19,10 @@ final class HubRepository
     public static function companies(): array { return [['id' => 1, 'name' => 'Empresa A', 'short' => 'EA'], ['id' => 2, 'name' => 'Empresa B', 'short' => 'EB']]; }
     public static function lockReports(): bool { return true; }
     public static function reportLog(): array { return []; }
+    public static array $due = [];
+    public static array $marked = [];
+    public static function fullAlertsDue(): array { return self::$due; }
+    public static function markFullAlert(string $item, string $variation): void { self::$marked[] = "{$item}|{$variation}"; }
     public static function reportSends(string $kind, string $date): array { return self::$sends["{$kind}|{$date}"] ?? []; }
     public static function recordReport(string $kind, string $date, string $phone, string $name, ?string $error): void
     {
@@ -144,16 +148,28 @@ Http::$requests = []; HubRepository::$sends = [];
 check(array_column(Reports::sendNow('weekly'), 'error') === [null, null] && HubRepository::$sends === [], 'envio manual não conta como o automático');
 check(refused(fn() => Reports::sendNow('x')) !== '', 'relatório desconhecido');
 Http::$requests = []; Http::$existing = [['name' => 'hub_vendas_diario', 'language' => 'pt_BR', 'status' => 'APPROVED'], ['name' => 'hub_fechamento_semanal_antigo', 'language' => 'pt_BR', 'status' => 'APPROVED']];
-check(Reports::templates() === ['daily' => 'APPROVED', 'weekly' => 'PENDING'], 'cria só o modelo que falta');
+check(Reports::templates() === ['daily' => 'APPROVED', 'weekly' => 'PENDING', 'full' => 'PENDING'], 'cria só os modelos que faltam');
 foreach (array_filter(Http::$requests, static fn($r) => $r['method'] === 'POST') as $r) {
-    $body = $r['options']['json']['components'][0]; $button = $r['options']['json']['components'][1]['buttons'][0];
-    check($button['url'] === 'https://hub.saofranciscopet.com.br/api/relatorios/{{1}}' && str_starts_with($button['example'][0], 'https://hub.saofranciscopet.com.br/api/relatorios/semanal-') && mb_strlen($button['text']) <= 25, 'botão do PDF');
+    $body = $r['options']['json']['components'][0];
     check(preg_match_all('/\{\{\d+\}\}/', $body['text']) === count($body['example']['body_text'][0]) && !preg_match('/^\{\{|\}\}$/', $body['text']), 'modelo com exemplo por variável');
+    if ($r['options']['json']['name'] === 'hub_alerta_estoque') { check(count($r['options']['json']['components']) === 1 && $r['options']['json']['category'] === 'UTILITY', 'aviso do Full sem botão, como Utilidade'); continue; }
+    $button = $r['options']['json']['components'][1]['buttons'][0];
+    check($button['url'] === 'https://hub.saofranciscopet.com.br/api/relatorios/{{1}}' && str_starts_with($button['example'][0], 'https://hub.saofranciscopet.com.br/api/relatorios/semanal-') && mb_strlen($button['text']) <= 25, 'botão do PDF');
 }
+// Aviso do Inventário Full: uma mensagem por anúncio e número; marca só quando alguma foi aceita.
+Http::$requests = []; HubRepository::$due = [['company_id' => '1', 'item_id' => 'MLB1', 'variation_id' => '', 'title' => "Ração  Golden
+15 kg", 'sku' => 'GOLD15', 'available_quantity' => '3', 'full_alert' => '5'], ['company_id' => '2', 'item_id' => 'MLB2', 'variation_id' => '77', 'title' => 'Areia', 'sku' => null, 'available_quantity' => '1', 'full_alert' => '1']];
+check(Reports::fullAlerts() === 4 && HubRepository::$marked === ['MLB1|', 'MLB2|77'], 'aviso do Full para cada número');
+$alert = Http::$requests[0]['options']['json']['template'];
+check($alert['name'] === 'hub_alerta_estoque' && count($alert['components']) === 1 && array_column($alert['components'][0]['parameters'], 'text') === ['Sócio', 'Ração Golden 15 kg (SKU GOLD15)', 'Empresa A', '3 unidades', '5 unidades'], 'texto do aviso do Full: ' . json_encode($alert));
+check(array_column(Http::$requests[2]['options']['json']['template']['components'][0]['parameters'], 'text') === ['Sócio', 'Areia', 'Empresa B', '1 unidade', '1 unidade'], 'aviso sem SKU, no singular');
+HubRepository::$marked = []; Http::$fail = 'API retornou HTTP 400: {"error":{"message":"x","code":132001}}';
+check(Reports::fullAlerts() === 0 && HubRepository::$marked === [], 'aviso recusado fica para a próxima rodada');
+Http::$fail = '';
 check(str_contains(Reports::reason('API retornou HTTP 401: {"error":{"message":"x","code":190}}'), 'token'), 'erro conhecido em português');
 check(Reports::reason('API retornou HTTP 400: {"error":{"message":"Olá \"x\"","code":999}}') === 'A Meta recusou: Olá "x"', 'erro desconhecido mostra o texto da Meta');
 check(str_contains(Reports::reason('Falha HTTP: timeout'), 'Falha HTTP: timeout'), 'falha de rede');
 HubRepository::$settings = [];
-check(Reports::run(at('2026-12-02 08:00')) === 0 && refused(fn() => Reports::sendNow('daily')) !== '' && refused(fn() => Reports::templates()) !== '', 'sem configurar não envia nada');
+check(Reports::run(at('2026-12-02 08:00')) === 0 && Reports::fullAlerts() === 0 && refused(fn() => Reports::sendNow('daily')) !== '' && refused(fn() => Reports::templates()) !== '', 'sem configurar não envia nada');
 
 echo "reports_test ok\n";

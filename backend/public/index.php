@@ -64,6 +64,11 @@ try {
         if($path==='/profit'&&$method==='GET') Http::json(HubRepository::profit($from,$to,$companies));
         if($path==='/ml/receivables'&&$method==='GET') Http::json(HubRepository::mlReceivables($from,$to,$companies));
         if($path==='/ml/full'&&$method==='GET') Http::json(HubRepository::fullInventory($companies));
+        if($path==='/ml/full/alert'&&$method==='POST'){
+            csrf();$alert=$body['alert']??null;
+            if($alert!==null&&$alert!==''&&!ctype_digit((string)$alert)) Http::json(['error'=>'O aviso deve ser um número inteiro de unidades.'],422);
+            HubRepository::setFullAlert((string)($body['item_id']??''),(string)($body['variation_id']??''),$alert===null||$alert===''?null:(int)$alert,$companies);Http::json(['ok'=>true]);
+        }
         if($path==='/ml/listings'&&$method==='GET') Http::json(HubRepository::mlListings($companies));
         if($path==='/mp/reconciliation'&&$method==='GET') Http::json(MpAccountReports::summary($companies));
         if($path==='/dre'&&$method==='GET') Http::json(HubRepository::dre((string)($_GET['month']??date('Y-m')),$companies));

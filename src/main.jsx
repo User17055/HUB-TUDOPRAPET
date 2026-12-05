@@ -781,6 +781,21 @@ function ReceivablesPage({ setPage, company, companies, revision = 0 }) {
   </>;
 }
 
+// Número de aviso do estoque Full: salva ao sair do campo (ou Enter); vazio desliga. O worker manda o WhatsApp quando o estoque chega nele.
+function FullAlertInput({ item, company, onSaved, onError }) {
+  const [value, setValue] = useState(item.alert ?? ''); const [invalid, setInvalid] = useState(false);
+  const save = async () => {
+    const text = String(value).trim();
+    if (text === String(item.alert ?? '')) return;
+    if (text !== '' && !/^\d+$/.test(text)) { setInvalid(true); onError('O aviso do Full deve ser um número inteiro de unidades.'); return; }
+    const alert = text === '' ? null : Number(text);
+    try { await api.setFullAlert(company, item.item_id, item.variation_id, alert); onSaved(alert); onError(''); }
+    catch (e) { setInvalid(true); onError(e.message); }
+  };
+  return <input className="full-alert" inputMode="numeric" value={value} placeholder="—" aria-invalid={invalid} aria-label={`Avisar no WhatsApp quando o estoque Full de ${item.title} chegar a`}
+    onChange={e => { setValue(e.target.value); setInvalid(false); }} onBlur={save} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
+}
+
 // Estoque no Full: unidades nos anúncios Full, o custo parado no estoque e quanto vale vendendo pelo preço atual.
 function FullPage({ setPage, company, companies }) {
   const showTag = company === 'all';
@@ -790,6 +805,7 @@ function FullPage({ setPage, company, companies }) {
   const needle = normalizeText(query.trim());
   const items = useMemo(() => (data?.items || []).filter(x => !needle || normalizeText(`${x.title} ${x.sku} ${x.item_id} ${x.product_name}`).includes(needle)), [data, needle]);
   const t = data?.totals;
+  const setAlert = (item, alert) => setData(d => ({ ...d, items: d.items.map(x => x.item_id === item.item_id && x.variation_id === item.variation_id ? { ...x, alert } : x) }));
   const indicators = [
     ['Unidades disponíveis', t?.units, '#8170ff', t ? countLabel(t.listings, 'anúncio Full', 'anúncios Full') : ' ', 'Soma das unidades disponíveis para venda nos anúncios Full.', v => UNITS.format(Math.round(v)), Boxes],
     ['Compra em estoque', t?.stock_purchase_cost, '#e0a100', null, 'Custo de aquisição dos produtos associados × unidades disponíveis no Full.', undefined, CircleDollarSign],
@@ -799,7 +815,7 @@ function FullPage({ setPage, company, companies }) {
     ['Anúncios sem custo', t?.without_cost, '#d15353', null, 'Anúncios Full sem produto associado ou com produto sem custo. Associe na tela Anúncios para o custo em estoque ficar certo.', v => UNITS.format(Math.round(v)), AlertCircle],
   ];
   return <>
-    <section className="page-heading"><div><h1><PageIcon name="Inventário Full"/>Inventário Full<Info>Estoque que está nos centros de distribuição do Mercado Livre (Full), pelos anúncios Full. Custo em estoque = unidades disponíveis × custo do produto associado; valor de venda = unidades disponíveis × preço atual do anúncio. Anúncio Full sem produto associado aparece sem custo.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Anúncios</button></section>
+    <section className="page-heading"><div><h1><PageIcon name="Inventário Full"/>Inventário Full<Info>Estoque que está nos centros de distribuição do Mercado Livre (Full), pelos anúncios Full. Custo em estoque = unidades disponíveis × custo do produto associado; valor de venda = unidades disponíveis × preço atual do anúncio. Anúncio Full sem produto associado aparece sem custo. Em "Avisar com", digite um número de unidades: quando o estoque do anúncio chegar nele, o Hub manda um WhatsApp para os números dos relatórios.</Info></h1></div><button className="primary" onClick={() => setPage('Anúncios')}><Link2 size={17} /> Anúncios</button></section>
     {error && <div className="flow-inline-error bills-error"><AlertCircle size={15} />{error}</div>}
     {data && !data.ml_connected && <Alert>O Hub ainda não está conectado ao Mercado Livre: o estoque do Full aparece depois da conexão. <button className="link-button" onClick={() => setPage('Configurações')}>Conectar</button></Alert>}
     <section className="seller-indicators full-indicators" aria-label="Resumo do Full">{indicators.map(([label, value, color, note, help, format, icon]) => <article key={label} style={{ '--indicator-color': color }}>
@@ -808,11 +824,12 @@ function FullPage({ setPage, company, companies }) {
       <div className="day-toolbar"><label className="day-search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar anúncio, SKU ou produto..." /></label></div>
       {!data && !error ? <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando o Full...</div>
       : <div className="table-wrap"><table className="products-table full-table">
-        <thead><tr><th>ANÚNCIO</th><th className="num">PREÇO</th><th className="num">DISPONÍVEIS</th><CostHeaders unit /><th className="num">COMPRA EM ESTOQUE</th><th className="num">OPERACIONAL PREVISTO</th><th className="num">TOTAL PREVISTO</th><th className="num">VALOR DE VENDA</th></tr></thead>
+        <thead><tr><th>ANÚNCIO</th><th className="num">PREÇO</th><th className="num">DISPONÍVEIS</th><th className="num" title="Manda um WhatsApp para os números dos relatórios quando o estoque chegar neste número. Vazio = sem aviso.">AVISAR COM</th><CostHeaders unit /><th className="num">COMPRA EM ESTOQUE</th><th className="num">OPERACIONAL PREVISTO</th><th className="num">TOTAL PREVISTO</th><th className="num">VALOR DE VENDA</th></tr></thead>
         <tbody>{items.slice(0, limit).map(x => <tr key={`${x.item_id}|${x.variation_id}`}>
           <td className="wide"><div className="listing-cell"><Thumb src={x.thumbnail} /><div><strong>{showTag && <CompanyTag ids={[x.company_id]} companies={companies} />}{x.permalink ? <a href={x.permalink} target="_blank" rel="noopener">{x.title}</a> : x.title}</strong><small>{x.item_id} · SKU {x.sku || '—'}{x.status && x.status !== 'active' ? ` · ${LISTING_STATUS[x.status] || x.status}` : ''}</small>{x.promo && <span className="ml-tags"><PromoTag promo={x.promo} /></span>}</div></div></td>
           <td className="num" data-label="Preço">{x.price !== null ? BRL.format(x.price) : '—'}</td>
-          <td className="num" data-label="Disponíveis"><b className={x.available ? '' : 'negative'}>{UNITS.format(x.available)}</b></td>
+          <td className="num" data-label="Disponíveis"><b className={x.available && !(x.alert !== null && x.available <= x.alert) ? '' : 'negative'}>{UNITS.format(x.available)}</b></td>
+          <td className="num" data-label="Avisar com"><FullAlertInput item={x} company={company} onSaved={alert => setAlert(x, alert)} onError={setError} /></td>
           <CostCells purchase={x.unit_purchase_cost} operational={x.unit_operational_cost} total={x.unit_cost} />
           <td className="num" data-label="Compra em estoque">{x.stock_purchase_cost != null ? BRL.format(x.stock_purchase_cost) : '—'}</td>
           <td className="num cost-operational" data-label="Operacional previsto">{x.stock_operational_cost != null ? BRL.format(x.stock_operational_cost) : '—'}</td>
@@ -1010,7 +1027,7 @@ function ReportsPanel() {
     {!form ? !error && <div className="day-loading"><RefreshCw className="spin" size={18} /> Carregando relatórios...</div> : <>
       <div className="panel report-card report-status">
         <div className="report-title"><IconBox icon={MessageCircle} size={20} /><div><h2>{title}</h2><p>{text}</p></div></div>
-        <ul>{[['Quem recebe', count > 0, count ? people : 'Nenhum número salvo'], ['WhatsApp', connected, connected ? 'Conectado' : 'Falta conectar'], ['Modelos na Meta', approved, templates ? REPORT_KINDS.map(([kind, , , short]) => `${short}: ${TEMPLATE_STATUS[templates[kind]] || templates[kind]}`).join(' · ') : 'Ainda não conferidos']].map(([label, ok, detail]) => <li key={label} className={ok ? 'ok' : ''}>{ok ? <CircleCheck size={18} /> : <Hourglass size={18} />}<span><strong>{label}</strong><small>{detail}</small></span></li>)}</ul>
+        <ul>{[['Quem recebe', count > 0, count ? people : 'Nenhum número salvo'], ['WhatsApp', connected, connected ? 'Conectado' : 'Falta conectar'], ['Modelos na Meta', approved, templates ? [...REPORT_KINDS, ['full', , , 'Aviso do Full']].map(([kind, , , short]) => `${short}: ${TEMPLATE_STATUS[templates[kind]] || templates[kind]}`).join(' · ') : 'Ainda não conferidos']].map(([label, ok, detail]) => <li key={label} className={ok ? 'ok' : ''}>{ok ? <CircleCheck size={18} /> : <Hourglass size={18} />}<span><strong>{label}</strong><small>{detail}</small></span></li>)}</ul>
         <button type="button" className="secondary" disabled={!!busy || !data.has_token || !data.waba_id} onClick={check}>{busy === 'templates' ? 'Consultando a Meta...' : 'Criar ou verificar modelos'}</button>
       </div>
       <div className="report-grid">

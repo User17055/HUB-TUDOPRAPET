@@ -663,3 +663,8 @@ details.report-card { display: block; justify-items: normal; }
 }
 @media (prefers-reduced-motion: reduce) { .app { --compact: 0s; } }
 .reports, .page-heading + .tax-settings { margin-top: 0; }
+
+/* Inventário Full: número de aviso do WhatsApp na linha do anúncio. */
+.full-alert { width: 64px; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); text-align: right; font: inherit; font-size: 13px; }
+.full-alert:focus { outline: 2px solid var(--accent); outline-offset: 1px; background: #fff; }
+.full-alert[aria-invalid=true] { box-shadow: 0 0 0 2px #d15353; }

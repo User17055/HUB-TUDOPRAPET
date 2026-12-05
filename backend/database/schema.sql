@@ -236,6 +236,9 @@ CREATE TABLE IF NOT EXISTS ml_listings (
   units_per_sale DECIMAL(10,3) NOT NULL DEFAULT 1,
   link_source VARCHAR(10) NULL,
   product_id INT UNSIGNED NULL,
+  -- Aviso no WhatsApp quando o estoque do Full chega a este número (tela Inventário Full). full_alerted_at = já avisou; volta a NULL quando o estoque sobe.
+  full_alert INT UNSIGNED NULL,
+  full_alerted_at DATETIME NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (item_id, variation_id),
   INDEX idx_ml_listings_sku (sku)
@@ -269,7 +272,8 @@ CREATE TABLE IF NOT EXISTS hub_products (
   monofasico TINYINT(1) NOT NULL DEFAULT 0,
   icms TINYINT(1) NOT NULL DEFAULT 1,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_hub_products_sku (sku)
+  -- Mesmo SKU pode existir em empresas diferentes, mas produto das duas (company_id NULL) não repete SKU de ninguém (conferido em saveHubProduct).
+  UNIQUE KEY uq_hub_products_company_sku (company_id, sku)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Vigência do custo: cada linha vale de valid_from até a próxima; antes da primeira, vale a primeira. A venda usa o custo do dia dela.

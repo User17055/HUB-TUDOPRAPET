@@ -270,6 +270,9 @@ final class HubRepository
         $d=DateTimeImmutable::createFromFormat('!Y-m-d',$costFrom);
         if(!$d||$d->format('Y-m-d')!==$costFrom||$costFrom<self::COST_EPOCH) throw new InvalidArgumentException('Data de vigência do custo inválida.');
         $db=Database::connection();$cost=round($cost,2);$extra=round($extra,2);
+        // O mesmo SKU pode existir em empresas diferentes; produto das duas não repete o SKU de nenhum outro (o anúncio não saberia qual custo usar).
+        if($sku!==''){$s=$db->prepare('SELECT COUNT(*) FROM hub_products WHERE sku=? AND id<>? AND (company_id IS NULL OR ? IS NULL OR company_id=?)');$s->execute([$sku,$id??0,$company,$company]);
+            if((int)$s->fetchColumn()>0) throw new InvalidArgumentException($company===null?'Esse SKU já está em um produto de uma das empresas: um produto das duas empresas não pode repetir o SKU.':'Já existe um produto com esse SKU nessa empresa (ou cadastrado para as duas).');}
         try{
             if($id===null){$db->prepare('INSERT INTO hub_products(company_id,sku,title,cost,extra_cost,monofasico,icms) VALUES(?,?,?,?,?,?,?)')->execute([$company,$sku!==''?$sku:null,$title,$cost,$extra,(int)$monofasico,(int)$icms]);return (int)$db->lastInsertId();}
             $s=$db->prepare('SELECT 1 FROM hub_products WHERE id=?');$s->execute([$id]);if(!$s->fetchColumn()) throw new InvalidArgumentException('Produto não encontrado.');
@@ -282,7 +285,7 @@ final class HubRepository
                 $db->commit();
             }catch(Throwable $e){$db->rollBack();throw $e;}
             return $id;
-        }catch(PDOException $e){if($e->getCode()==='23000') throw new InvalidArgumentException('Já existe um produto com esse SKU.');throw $e;}
+        }catch(PDOException $e){if($e->getCode()==='23000') throw new InvalidArgumentException('Já existe um produto com esse SKU nessa empresa.');throw $e;}
     }
 
     /** Anúncios do ML das empresas escolhidas, com o produto associado, o custo de cada venda e o que vendeu nos últimos 30 dias. */
@@ -377,7 +380,7 @@ final class HubRepository
     public static function fullInventory(array $companies): array
     {
         // shortcut: usa available_quantity do anúncio Full (estoque do Full) — trocar pela API de inventário do Full se precisar de "em processamento".
-        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.promotion_json,l.permalink,l.status,p.title product_name
+        $rows=Database::connection()->query("SELECT l.company_id,l.item_id,l.variation_id,l.title,l.sku,l.price,l.available_quantity,l.thumbnail,l.promotion_json,l.permalink,l.status,l.full_alert,p.title product_name
             FROM ml_listings l LEFT JOIN hub_products p ON p.id=l.product_id WHERE l.logistic_type='fulfillment' AND COALESCE(l.status,'')<>'closed' AND ".self::inCompanies($companies,'l.company_id')." ORDER BY l.available_quantity DESC,l.title")->fetchAll();
         $items=[];$t=['listings'=>0,'units'=>0,'stock_cost'=>0.0,'stock_purchase_cost'=>0.0,'stock_operational_cost'=>0.0,'sale_value'=>0.0,'without_cost'=>0];$parts=self::listingParts();
         foreach($rows as $r){
@@ -387,7 +390,7 @@ final class HubRepository
             $purchase=$components?array_sum(array_map(static fn($p)=>$p['purchase_cost']*$p['units'],$components)):null;
             $operational=$components?array_sum(array_map(static fn($p)=>$p['operational_cost']*$p['units'],$components)):null;
             $items[]=['company_id'=>(int)$r['company_id'],'item_id'=>$r['item_id'],'variation_id'=>$r['variation_id'],'title'=>$r['title'],'sku'=>$r['sku'],'thumbnail'=>$r['thumbnail'],'permalink'=>$r['permalink'],'status'=>$r['status'],'promo'=>ListingPromotion::current($r['promotion_json'],time()),'product_name'=>$r['product_name'],
-                'price'=>$price,'available'=>$qty,'unit_cost'=>$unit===null?null:round($unit,2),'unit_purchase_cost'=>$purchase===null?null:round($purchase,2),'unit_operational_cost'=>$operational===null?null:round($operational,2),
+                'price'=>$price,'available'=>$qty,'alert'=>$r['full_alert']===null?null:(int)$r['full_alert'],'unit_cost'=>$unit===null?null:round($unit,2),'unit_purchase_cost'=>$purchase===null?null:round($purchase,2),'unit_operational_cost'=>$operational===null?null:round($operational,2),
                 'stock_purchase_cost'=>$purchase===null?null:round($qty*$purchase,2),'stock_operational_cost'=>$operational===null?null:round($qty*$operational,2),'stock_cost'=>$unit===null?null:round($qty*$unit,2),'sale_value'=>$price===null?null:round($qty*$price,2)];
             $t['listings']++;$t['units']+=$qty;$t['stock_cost']+=$unit===null?0:$qty*$unit;$t['sale_value']+=$price===null?0:$qty*$price;if($unit===null)$t['without_cost']++;
             $t['stock_purchase_cost']+=$purchase===null?0:$qty*$purchase;$t['stock_operational_cost']+=$operational===null?0:$qty*$operational;
@@ -480,6 +483,29 @@ final class HubRepository
     public static function deleteExpense(int $id): void
     {
         Database::connection()->prepare('DELETE FROM operating_expenses WHERE id=?')->execute([$id]);
+    }
+
+    /** Número de aviso do estoque Full de um anúncio; null desliga. Mudou o número, pode avisar de novo. */
+    public static function setFullAlert(string $itemId, string $variationId, ?int $alert, array $companies): void
+    {
+        if($alert!==null&&($alert<0||$alert>100000)) throw new InvalidArgumentException('Informe um número de 0 a 100000.');
+        $s=Database::connection()->prepare("UPDATE ml_listings SET full_alert=?,full_alerted_at=NULL WHERE item_id=? AND variation_id=? AND logistic_type='fulfillment' AND ".self::inCompanies($companies,'company_id'));
+        $s->execute([$alert,$itemId,$variationId]);
+        if(!$s->rowCount()&&$alert!==null) throw new InvalidArgumentException('Anúncio Full não encontrado.');
+    }
+
+    /** Anúncios Full no número de aviso (ou abaixo) que ainda não avisaram. Antes, libera de novo os que subiram acima do número. */
+    public static function fullAlertsDue(): array
+    {
+        $db=Database::connection();
+        $db->exec('UPDATE ml_listings SET full_alerted_at=NULL WHERE full_alerted_at IS NOT NULL AND (full_alert IS NULL OR available_quantity>full_alert)');
+        return $db->query("SELECT company_id,item_id,variation_id,title,sku,available_quantity,full_alert FROM ml_listings
+            WHERE full_alert IS NOT NULL AND full_alerted_at IS NULL AND available_quantity<=full_alert AND logistic_type='fulfillment' AND COALESCE(status,'')<>'closed' ORDER BY company_id,title")->fetchAll();
+    }
+
+    public static function markFullAlert(string $itemId, string $variationId): void
+    {
+        Database::connection()->prepare('UPDATE ml_listings SET full_alerted_at=NOW() WHERE item_id=? AND variation_id=?')->execute([$itemId,$variationId]);
     }
 
     public static function setting(string $key): ?string

@@ -25,6 +25,12 @@ final class Reports
             'example' => ['Marco', '23/11 a 29/11', '289 vendas', 'R$ 31.300,00', '6,2% acima da', 'R$ 5.100,00', 'R$ 3.200,00', 'R$ 1.900,00', 'R$ 12.000,00', 'R$ 9.100,00']],
     ];
 
+    // Aviso do Inventário Full, a qualquer hora, sem botão; negrito só no título e nos rótulos. Criado no Gerenciador do WhatsApp em 04/12/2026.
+    // Para a Meta aceitar como Utilidade: texto de alerta da conta, sem chamar para ação, e exemplo com o código do anúncio (com nome de produto ela classificava como Marketing). Mesma regra: mudou o texto, mude o nome.
+    private const FULL_ALERT = ['name' => 'hub_alerta_estoque',
+        'body' => "Olá, {{1}}.\n\n*Alerta de estoque da sua conta*\n\nO estoque de um anúncio atingiu o limite que você configurou no Hub.\n\n*Anúncio:* {{2}}\n*Empresa:* {{3}}\n*Disponível no Full:* {{4}}\n*Aviso em:* {{5}}\n\nVocê recebeu este alerta porque ativou o aviso de estoque deste anúncio.",
+        'example' => ['Marco', 'MLB4012345678 (SKU A1029)', 'São Francisco Pet', '3 unidades', '5 unidades']];
+
     private const ERRORS = [
         10 => 'O token da Meta não tem permissão para esta conta do WhatsApp.',
         190 => 'O token da Meta é inválido ou expirou. Gere um token permanente e salve de novo.',
@@ -98,12 +104,12 @@ final class Reports
         if ($config['waba_id'] === '' || $token === null) throw new InvalidArgumentException('Salve o ID da conta do WhatsApp e o token antes de criar os modelos.');
         $url = self::GRAPH . $config['waba_id'] . '/message_templates'; $status = [];
         try {
-            foreach (self::TEMPLATES as $kind => $t) {
+            foreach (self::TEMPLATES + ['full' => self::FULL_ALERT] as $kind => $t) {
                 $found = self::graph('GET', $url . '?' . http_build_query(['name' => $t['name'], 'fields' => 'name,status,language', 'limit' => 50]), $token);
                 foreach ($found['data'] ?? [] as $row) if (($row['name'] ?? '') === $t['name'] && ($row['language'] ?? '') === self::LANGUAGE) $status[$kind] = (string)$row['status'];
+                $button = isset($t['slug']) ? [['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Abrir relatório', 'url' => self::PDF_URL . '{{1}}', 'example' => [self::PDF_URL . $t['slug'] . '-2026-11-29-0123456789abcdef0123456789abcdef.pdf']]]]] : [];
                 $status[$kind] ??= (string)(self::graph('POST', $url, $token, ['name' => $t['name'], 'language' => self::LANGUAGE, 'category' => 'UTILITY', 'cta_url_link_tracking_opted_out' => true, 'components' => [
-                    ['type' => 'BODY', 'text' => $t['body'], 'example' => ['body_text' => [$t['example']]]],
-                    ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'Abrir relatório', 'url' => self::PDF_URL . '{{1}}', 'example' => [self::PDF_URL . $t['slug'] . '-2026-11-29-0123456789abcdef0123456789abcdef.pdf']]]],
+                    ['type' => 'BODY', 'text' => $t['body'], 'example' => ['body_text' => [$t['example']]]], ...$button,
                 ]])['status'] ?? 'PENDING');
             }
         } catch (RuntimeException $e) { throw new InvalidArgumentException(self::reason($e->getMessage())); }
@@ -130,6 +136,25 @@ final class Reports
                 HubRepository::recordReport($kind, $to, $n['phone'], $n['name'], $error);
                 if ($error === null) $sent++;
             }
+        }
+        return $sent;
+    }
+
+    /** Aviso do Inventário Full para os números dos relatórios. Avisa uma vez; volta a avisar quando o estoque sobe acima do número e chega nele de novo. Sem nenhum envio aceito, tenta de novo em 10 minutos. */
+    public static function fullAlerts(): int
+    {
+        $config = self::config(); $sent = 0;
+        if (!self::ready($config)) return 0;
+        $names = array_column(HubRepository::companies(), 'name', 'id');
+        $units = static fn(int $n) => $n . ($n === 1 ? ' unidade' : ' unidades');
+        foreach (HubRepository::fullAlertsDue() as $l) {
+            $params = array_map(self::line(...), [mb_substr((string)$l['title'], 0, 120) . ($l['sku'] ? " (SKU {$l['sku']})" : ''), (string)($names[$l['company_id']] ?? "Empresa {$l['company_id']}"), $units((int)$l['available_quantity']), $units((int)$l['full_alert'])]);
+            $ok = false;
+            foreach ($config['numbers'] as $n) {
+                if (($error = self::send('full', $n, $params, $config)) === null) { $ok = true; $sent++; }
+                else error_log("aviso do Full {$l['item_id']} para {$n['phone']}: {$error}");
+            }
+            if ($ok) HubRepository::markFullAlert((string)$l['item_id'], (string)$l['variation_id']);
         }
         return $sent;
     }
@@ -314,12 +339,13 @@ final class Reports
     /** null = aceito pela Meta; texto = motivo da recusa. */
     private static function send(string $kind, array $number, array $params, array $config): ?string
     {
-        $file = basename(array_pop($params)); // o botão já traz o começo do endereço
+        $template = self::TEMPLATES[$kind] ?? self::FULL_ALERT;
+        // o botão do PDF já traz o começo do endereço; o aviso do Full não tem botão
+        $button = isset($template['slug']) ? [['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => basename(array_pop($params))]]]] : [];
         try {
             self::graph('POST', self::GRAPH . $config['phone_number_id'] . '/messages', (string)self::token(), ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $number['phone'], 'type' => 'template',
-                'template' => ['name' => self::TEMPLATES[$kind]['name'], 'language' => ['code' => self::LANGUAGE],
-                    'components' => [['type' => 'body', 'parameters' => array_map(static fn($text) => ['type' => 'text', 'text' => $text], [self::greeting($number['name']), ...$params])],
-                        ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $file]]]]]]);
+                'template' => ['name' => $template['name'], 'language' => ['code' => self::LANGUAGE],
+                    'components' => [['type' => 'body', 'parameters' => array_map(static fn($text) => ['type' => 'text', 'text' => $text], [self::greeting($number['name']), ...$params])], ...$button]]]);
             return null;
         } catch (RuntimeException $e) { return self::reason($e->getMessage()); }
     }
